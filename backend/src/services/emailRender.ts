@@ -1,5 +1,5 @@
 import sanitizeHtml from 'sanitize-html';
-import { guideMailButtonHtml, guideMailText } from './guideMailLink';
+import { guideMailButtonHtml, guideMailText, consentAskHtml, consentAskText } from './guideMailLink';
 
 export interface MergeData {
   name?: string | null;
@@ -207,6 +207,14 @@ export function renderEmail(design: any, ctx: RenderContext): RenderedEmail {
           bg: color(b.bg, '#0A1E3C'), color: color(b.color, '#5CE1E6'), align, label: merge(b.text || '') || undefined,
         }), 16, 16, align));
         textParts.push(guideMailText(to, code));
+        break;
+      }
+      case 'consentAsk': {
+        // Added by the system to the guide email of someone who has not agreed to updates yet.
+        const to = (ctx.guideMailTo || '').trim();
+        if (!to) break;
+        rows.push(cell(consentAskHtml(to), 18, 18));
+        textParts.push(consentAskText(to));
         break;
       }
       case 'divider': {

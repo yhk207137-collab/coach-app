@@ -11,7 +11,7 @@ import { UPLOAD_DIR } from '../lib/uploads';
 import { sendEmail, sendingDomainStatus, EmailError, fromEmailAddress } from '../lib/email';
 import { STARTERS, StarterKey } from '../services/emailStarters';
 import { gmailConnectUrl } from '../services/gmailInbox';
-import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule } from '../services/guideMail';
+import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule, approveSuggestion, dismissSuggestion } from '../services/guideMail';
 import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
   startCampaign, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
@@ -702,11 +702,12 @@ const snippet = (to: string, code: string | null) => ({
 });
 
 router.get('/guide-mail', async (_req, res) => {
-  const [status, recent, counts, schedule] = await Promise.all([
+  const [status, recent, counts, schedule, suggestions] = await Promise.all([
     guideMailStatus(),
-    prisma.mailRequest.findMany({ orderBy: { createdAt: 'desc' }, take: 40 }),
+    prisma.mailRequest.findMany({ where: { status: { notIn: ['skip', 'suggested'] } }, orderBy: { createdAt: 'desc' }, take: 40 }),
     prisma.mailRequest.groupBy({ by: ['status'], _count: true }),
     guideMailSchedule(),
+    prisma.mailRequest.findMany({ where: { status: 'suggested' }, orderBy: { receivedAt: 'desc' }, take: 20 }),
   ]);
   const promoNames = new Map((await prisma.promotion.findMany({ select: { code: true, name: true } })).map((p) => [p.code, p.name]));
   res.json({
@@ -714,6 +715,7 @@ router.get('/guide-mail', async (_req, res) => {
     schedule: { mode: schedule.mode, label: schedule.label },
     counts: Object.fromEntries(counts.map((c) => [c.status, c._count])),
     recent: recent.map((r) => ({ ...r, promotion: r.code ? promoNames.get(r.code) || r.code : null })),
+    suggestions,
     snippet: status.address ? snippet(status.address, null) : null,
   });
 });
@@ -737,6 +739,19 @@ router.get('/guide-mail/connect', async (req, res) => {
   }
 });
 
+router.post('/guide-mail/requests/:id/approve', async (req, res) => {
+  try {
+    res.json(await approveSuggestion(req.params.id));
+  } catch (err: any) {
+    res.status(400).json({ error: String(err?.message || err) });
+  }
+});
+
+router.post('/guide-mail/requests/:id/dismiss', async (req, res) => {
+  await dismissSuggestion(req.params.id);
+  res.json({ ok: true });
+});
+
 router.post('/guide-mail/run', async (_req, res) => {
   res.json(await processGuideMailRequests());
 });
@@ -756,7 +771,7 @@ router.get('/tracking', async (req, res) => {
 
   const [visits, signups, welcomeRows, downloadRows, recent, people] = await Promise.all([
     prisma.pageVisit.findMany({ where: { createdAt: { gte: from }, ...realPages }, select: { visitorId: true, contactId: true, source: true, referrer: true, createdAt: true }, take: 50_000 }),
-    prisma.contact.findMany({ where: { createdAt: { gte: from }, consentMethod: { in: ['checkbox', 'form', 'email-request', 'email-request-no-list'] } }, select: { id: true, createdAt: true, consentMethod: true, source: true } }),
+    prisma.contact.findMany({ where: { createdAt: { gte: from }, consentMethod: { in: ['checkbox', 'form', 'email-request', 'email-request-no-list', 'email-reply'] } }, select: { id: true, createdAt: true, consentMethod: true, source: true } }),
     prisma.$queryRaw<{ sent: number; opened: number }[]>`
       SELECT count(*) FILTER (WHERE status IN ('SENT','DELIVERED','BOUNCED'))::int AS sent, count("openedAt")::int AS opened
       FROM "CampaignSend" WHERE "campaignId" = ${welcome.id} AND "createdAt" >= ${from}`,
@@ -801,7 +816,7 @@ router.get('/tracking', async (req, res) => {
   }
   // Requests by email never visit the page: they count as sign-ups of their own source.
   for (const s of signups) {
-    if (!s.consentMethod?.startsWith('email-request')) continue;
+    if (!s.consentMethod?.startsWith('email-')) continue;
     const label_ = s.source && promoName.get(s.source) ? promoName.get(s.source)! : 'בקשה במייל';
     const row = bySource.get(label_) || { visitors: new Set(), signups: new Set() };
     row.signups.add(s.id);
