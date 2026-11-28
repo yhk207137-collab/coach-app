@@ -531,10 +531,14 @@ model MailRequest {
   name       String?
   code       String?
   consent    Boolean  @default(false)
-  status     String // queued | sent | duplicate | ignored | failed
+  status     String // queued | sent | duplicate | ignored | failed | consent | suggested | dismissed | skip
   note       String?
   contactId  String?
   receivedAt DateTime
+  // For mails written freely ("please send me the guide"): kept for the owner to approve or dismiss.
+  subject     String?
+  snippet     String?
+  consentText String?
   createdAt  DateTime @default(now())
 
   @@index([email])

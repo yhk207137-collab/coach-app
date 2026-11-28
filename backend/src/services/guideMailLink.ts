@@ -41,3 +41,25 @@ export function guideMailButtonHtml(to: string, code?: string | null, opts: { bg
     `<p dir="rtl" style="margin:8px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#64748b;text-align:${align};">לחיצה תפתח מייל מוכן. רק לשלוח, והמדריך יגיע אליך בתשובה.<br>${esc(GUIDE_MAIL_NOTICE)}</p>`;
 }
 
+
+// ── Asking for consent afterwards ───────────────────────────────────────────
+// Someone who got the guide without agreeing to updates (wrote freely, or an old button) is asked
+// in the guide email itself. A click opens a ready reply; just answering "מאשר" works as well.
+export const CONSENT_REPLY_SUBJECT = 'אישור קבלת עדכונים במייל';
+const consentReplyBody = () => 'אני מאשר/ת לקבל עדכונים במייל. אפשר להסיר בכל עת.';
+
+export const consentMailto = (to: string) =>
+  `mailto:${to}?subject=${encodeURIComponent(CONSENT_REPLY_SUBJECT)}&body=${encodeURIComponent(consentReplyBody())}`;
+
+export function consentAskHtml(to: string) {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="rtl"><tr><td style="background:#F0FDFF;border:2px solid #5CE1E6;border-radius:14px;padding:20px 22px;font-family:Arial,Helvetica,sans-serif;text-align:center;">` +
+    `<p style="margin:0 0 6px;font-size:19px;font-weight:700;color:#0A1E3C;">רוצה לקבל גם עדכונים וטיפים לעמותה?</p>` +
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#334155;">המדריך כבר אצלך. כדי לקבל ממני גם עדכונים במייל, צריך את האישור שלך:</p>` +
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td align="center" bgcolor="#0A1E3C" style="border-radius:10px;background:#0A1E3C;">` +
+    `<a href="${esc(consentMailto(to))}" style="display:block;padding:13px 26px;font-size:17px;font-weight:700;color:#5CE1E6;text-decoration:none;border-radius:10px;">כן, אני מאשר/ת לקבל עדכונים</a></td></tr></table>` +
+    `<p style="margin:14px 0 0;font-size:14px;line-height:1.5;color:#334155;">או פשוט <b>השב/י למייל הזה במילה "מאשר"</b>. אפשר להסיר בכל עת.</p>` +
+    `</td></tr></table>`;
+}
+
+export const consentAskText = (to: string) =>
+  `רוצה לקבל גם עדכונים וטיפים לעמותה? השב/י למייל הזה במילה "מאשר", או שלח/י מייל אל ${to} עם הנושא "${CONSENT_REPLY_SUBJECT}". אפשר להסיר בכל עת.`;

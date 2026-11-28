@@ -252,6 +252,7 @@ interface GuideMailInfo {
   schedule: { mode: 'fast' | 'slow' | 'quiet'; label: string };
   counts: Record<string, number>;
   recent: { id: string; email: string; name: string | null; status: string; note: string | null; consent: boolean; promotion: string | null; receivedAt: string }[];
+  suggestions: { id: string; email: string; name: string | null; subject: string | null; snippet: string | null; receivedAt: string }[];
 }
 
 const REQ_STATUS: Record<string, { label: string; cls: string }> = {
@@ -260,6 +261,8 @@ const REQ_STATUS: Record<string, { label: string; cls: string }> = {
   duplicate: { label: 'כבר קיבל', cls: 'bg-slate-100 text-slate-600' },
   ignored: { label: 'לא בקשה', cls: 'bg-slate-100 text-slate-500' },
   failed: { label: 'נכשל', cls: 'bg-red-100 text-red-700' },
+  consent: { label: 'אישר/ה עדכונים', cls: 'bg-primary-100 text-primary-700' },
+  dismissed: { label: 'סימנת: לא בקשה', cls: 'bg-slate-100 text-slate-500' },
 };
 
 export function GuideMailCard() {
@@ -288,7 +291,8 @@ export function GuideMailCard() {
     setRunning(true);
     try {
       const { data: r } = await api.post('/marketing/guide-mail/run');
-      toast.success(r.handled ? `טופלו ${r.handled} בקשות חדשות` : 'אין בקשות חדשות');
+      const parts = [r.handled && `${r.handled} בקשות טופלו`, r.consents && `${r.consents} אישרו עדכונים`, r.suggested && `${r.suggested} מיילים מחכים לאישור שלך`].filter(Boolean);
+      toast.success(parts.length ? parts.join(' · ') : 'אין בקשות חדשות');
       qc.invalidateQueries({ queryKey: ['guide-mail'] });
       qc.invalidateQueries({ queryKey: ['marketing-tracking'] });
       qc.invalidateQueries({ queryKey: ['marketing-promotions'] });
@@ -299,6 +303,20 @@ export function GuideMailCard() {
     }
   };
   const sent = (data?.counts.queued || 0) + (data?.counts.sent || 0);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const answer = async (id: string, action: 'approve' | 'dismiss') => {
+    setBusyId(id);
+    try {
+      const { data: r } = await api.post(`/marketing/guide-mail/requests/${id}/${action}`);
+      if (action === 'approve') toast.success(r.status === 'duplicate' ? 'הוא כבר קיבל את המדריך היום' : 'המדריך נשלח');
+      qc.invalidateQueries({ queryKey: ['guide-mail'] });
+      qc.invalidateQueries({ queryKey: ['marketing-tracking'] });
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'הפעולה נכשלה');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className="card p-0 overflow-hidden">
@@ -316,8 +334,9 @@ export function GuideMailCard() {
       {isLoading || !data ? <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div> : (
         <>
           {data.ready ? (
-            <p className="px-6 py-3 text-sm text-emerald-700 bg-emerald-50 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> פעיל: הבקשות מגיעות אל <span dir="ltr" className="font-medium">{data.address}</span>, והמדריך נשלח אוטומטית
+            <p className="px-6 py-3 text-sm text-emerald-700 bg-emerald-50 leading-relaxed">
+              <CheckCircle2 className="w-4 h-4 inline-block align-[-3px] ml-1.5" />
+              <b>פעיל:</b> הבקשות מגיעות אל <span dir="ltr" className="font-medium break-all">{data.address}</span>, והמדריך נשלח אוטומטית
             </p>
           ) : (
             <div className="px-6 py-3 bg-amber-50 text-sm text-amber-900 space-y-2">
@@ -339,6 +358,32 @@ export function GuideMailCard() {
             </div>
           )}
           <p className="px-6 py-2 text-xs text-slate-500 border-b border-slate-100">{data.schedule.label} אפשר תמיד ללחוץ "בדיקה" כדי לטפל בבקשות מיד.</p>
+          {data.suggestions.length > 0 && (
+            <div className="border-b border-slate-100">
+              <p className="px-6 pt-3 pb-1 text-sm font-semibold text-slate-800">נראה כמו בקשה למדריך – מחכה לאישור שלך ({data.suggestions.length})</p>
+              <p className="px-6 pb-2 text-xs text-slate-500">מיילים שנכתבו בלי הכפתור. "שלח מדריך" שולח לו את המדריך, ובמייל הוא יתבקש לאשר גם קבלת עדכונים.</p>
+              <div className="divide-y divide-slate-100">
+                {data.suggestions.map((g) => (
+                  <div key={g.id} className="px-6 py-3 bg-amber-50/60">
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-slate-800 truncate">{g.name || g.email} <span className="text-xs text-slate-400 font-normal">· {format(new Date(g.receivedAt), 'd/M HH:mm')}</span></p>
+                        {g.name && <p className="text-xs text-slate-400 truncate" dir="ltr">{g.email}</p>}
+                        {g.subject && <p className="text-xs text-slate-600 mt-1 truncate">נושא: {g.subject}</p>}
+                        {g.snippet && <p className="text-xs text-slate-500 mt-0.5 line-clamp-2 whitespace-pre-line">{g.snippet}</p>}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 mt-2">
+                      <button onClick={() => answer(g.id, 'approve')} disabled={busyId === g.id} className="btn-primary text-xs px-3 py-1.5">
+                        {busyId === g.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />} שלח מדריך
+                      </button>
+                      <button onClick={() => answer(g.id, 'dismiss')} disabled={busyId === g.id} className="btn-ghost text-xs px-3 py-1.5">זה לא בקשה</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {data.recent.length === 0 ? <p className="text-center text-slate-400 py-8 text-sm">עוד לא הגיעו בקשות במייל</p> : (
             <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
               {data.recent.map((r) => (
@@ -347,7 +392,7 @@ export function GuideMailCard() {
                   <div className="min-w-0 flex-1">
                     <p className="font-medium text-slate-800 truncate">{r.name || r.email}</p>
                     <p className="text-xs text-slate-400 truncate">
-                      {r.name && <span dir="ltr">{r.email}</span>}{r.promotion && ` · ${r.promotion}`}{r.status !== 'ignored' && !r.consent && ' · בלי רשימת דיוור'}{r.note && ` · ${r.note}`}
+                      {r.name && <span dir="ltr">{r.email}</span>}{r.promotion && ` · ${r.promotion}`}{['sent', 'queued'].includes(r.status) && !r.consent && ' · התבקש לאשר עדכונים'}{r.note && ` · ${r.note}`}
                     </p>
                   </div>
                   <span className={clsx('badge flex-shrink-0', REQ_STATUS[r.status]?.cls || 'bg-slate-100 text-slate-600')}>{REQ_STATUS[r.status]?.label || r.status}</span>
