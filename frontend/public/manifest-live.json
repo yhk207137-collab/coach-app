@@ -1,0 +1,19 @@
+{
+  "id": "/live",
+  "name": "הקמפיין עכשיו – יהושע כהן",
+  "short_name": "קמפיין",
+  "description": "כמה נכנסו ונרשמו היום, ומי הצטרף עכשיו",
+  "start_url": "/live",
+  "scope": "/live",
+  "display": "standalone",
+  "background_color": "#0a1e3c",
+  "theme_color": "#0a1e3c",
+  "lang": "he",
+  "dir": "rtl",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
