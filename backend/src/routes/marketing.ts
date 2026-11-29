@@ -11,6 +11,7 @@ import { UPLOAD_DIR } from '../lib/uploads';
 import { sendEmail, sendingDomainStatus, EmailError, fromEmailAddress } from '../lib/email';
 import { STARTERS, StarterKey } from '../services/emailStarters';
 import { gmailConnectUrl } from '../services/gmailInbox';
+import { widgetToken } from '../services/liveWidget';
 import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule, approveSuggestion, dismissSuggestion } from '../services/guideMail';
 import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
@@ -754,6 +755,18 @@ router.post('/guide-mail/requests/:id/dismiss', async (req, res) => {
 
 router.post('/guide-mail/run', async (_req, res) => {
   res.json(await processGuideMailRequests());
+});
+
+// The secret link of the home-screen widget page (and a way to replace it).
+router.get('/live/widget', async (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  const t = await widgetToken();
+  res.json({ url: `${base}/api/public/widget/${t}`, json: `${base}/api/public/widget/${t}?format=json` });
+});
+router.post('/live/widget/renew', async (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  const t = await widgetToken(true);
+  res.json({ url: `${base}/api/public/widget/${t}`, json: `${base}/api/public/widget/${t}?format=json` });
 });
 
 // ---- Live: a small screen for the phone's home screen — today's numbers and who just joined ----
