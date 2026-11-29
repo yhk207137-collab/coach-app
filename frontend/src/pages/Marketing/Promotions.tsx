@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { Megaphone, Plus, Copy, Loader2, X, Pencil, Trash2, Link2, MailPlus, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Megaphone, Plus, Copy, Loader2, X, Pencil, Trash2, Link2, MailPlus, AlertTriangle, CheckCircle2, RefreshCw, Mail } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../../services/api';
 import { pct } from './shared';
@@ -254,6 +254,8 @@ interface GuideMailInfo {
   schedule: { mode: 'fast' | 'slow' | 'quiet'; label: string };
   counts: Record<string, number>;
   recent: { id: string; email: string; name: string | null; status: string; note: string | null; consent: boolean; promotion: string | null; receivedAt: string }[];
+  noConsent: { total: number; notAsked: number };
+  waitingConsent: { id: string; name: string | null; email: string; createdAt: string; askedAt: string | null }[];
   suggestions: { id: string; email: string; name: string | null; subject: string | null; snippet: string | null; receivedAt: string }[];
 }
 
@@ -265,6 +267,7 @@ const REQ_STATUS: Record<string, { label: string; cls: string }> = {
   failed: { label: 'נכשל', cls: 'bg-red-100 text-red-700' },
   consent: { label: 'אישר/ה עדכונים', cls: 'bg-primary-100 text-primary-700' },
   dismissed: { label: 'סימנת: לא בקשה', cls: 'bg-slate-100 text-slate-500' },
+  asked: { label: 'נשלחה בקשת אישור', cls: 'bg-amber-100 text-amber-700' },
 };
 
 export function GuideMailCard() {
@@ -306,6 +309,33 @@ export function GuideMailCard() {
   };
   const sent = (data?.counts.queued || 0) + (data?.counts.sent || 0);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [askingId, setAskingId] = useState<string | null>(null);
+  const askOne = async (id: string) => {
+    setAskingId(id);
+    try {
+      await api.post(`/marketing/guide-mail/ask-consent/${id}`);
+      toast.success('נשלחה בקשת אישור');
+      qc.invalidateQueries({ queryKey: ['guide-mail'] });
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'השליחה נכשלה');
+    } finally {
+      setAskingId(null);
+    }
+  };
+  const askConsent = async (n: number) => {
+    if (!confirm(`לשלוח ל־${n} אנשים מייל אישי קצר: "ביקשת את המדריך. רוצה לקבל גם עדכונים? לחץ 'כן, אני מאשר/ת' או השב 'מאשר'"?\n\nכל אחד מקבל את הבקשה הזו פעם אחת בלבד. מי שלא יאשר לא יקבל ממך דיוורים.`)) return;
+    setAsking(true);
+    try {
+      const { data: r } = await api.post('/marketing/guide-mail/ask-consent');
+      toast.success(`נשלחו ${r.sent} בקשות אישור${r.failed ? ` · ${r.failed} נכשלו` : ''}`);
+      qc.invalidateQueries({ queryKey: ['guide-mail'] });
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'השליחה נכשלה');
+    } finally {
+      setAsking(false);
+    }
+  };
   const answer = async (id: string, action: 'approve' | 'dismiss') => {
     setBusyId(id);
     try {
@@ -360,6 +390,44 @@ export function GuideMailCard() {
             </div>
           )}
           <p className="px-6 py-2 text-xs text-slate-500 border-b border-slate-100">{data.schedule.label} אפשר תמיד ללחוץ "בדיקה" כדי לטפל בבקשות מיד.</p>
+          {data.noConsent.total > 0 && (
+            <div className="px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
+              <div className="flex-1 text-sm">
+                <p className="font-semibold text-slate-800">ביקשו את המדריך ועוד לא אישרו דיוור: {data.noConsent.total}</p>
+                <p className="text-xs text-slate-500">
+                  {data.noConsent.notAsked > 0
+                    ? `${data.noConsent.notAsked} מהם עוד לא קיבלו בקשת אישור. הם יקבלו מייל אישי קצר עם כפתור "כן, אני מאשר/ת".`
+                    : 'כולם כבר קיבלו בקשת אישור. מי שיאשר ייכנס לרשימה לבד.'}
+                </p>
+              </div>
+              {data.noConsent.notAsked > 1 && (
+                <button onClick={() => askConsent(data.noConsent.notAsked)} disabled={asking} className="btn-secondary text-sm flex-shrink-0">
+                  {asking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />} לשלוח לכולם ({data.noConsent.notAsked})
+                </button>
+              )}
+            </div>
+          )}
+          {data.waitingConsent.length > 0 && (
+            <div className="divide-y divide-slate-100 border-b border-slate-100 max-h-72 overflow-y-auto">
+              {data.waitingConsent.map((w) => (
+                <div key={w.id} className="px-6 py-2.5 flex items-center gap-3 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-slate-800 truncate">{w.name || w.email}</p>
+                    <p className="text-xs text-slate-400 truncate">
+                      {w.name && <span dir="ltr">{w.email}</span>}{w.name && ' · '}ביקש/ה מדריך {format(new Date(w.createdAt), 'd/M HH:mm')}
+                    </p>
+                  </div>
+                  {w.askedAt ? (
+                    <span className="badge bg-amber-100 text-amber-700 flex-shrink-0">נשלחה בקשה {format(new Date(w.askedAt), 'd/M')}</span>
+                  ) : (
+                    <button onClick={() => askOne(w.id)} disabled={askingId === w.id} className="btn-primary text-xs px-3 py-1.5 flex-shrink-0">
+                      {askingId === w.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />} שלח בקשת אישור
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           {data.suggestions.length > 0 && (
             <div className="border-b border-slate-100">
               <p className="px-6 pt-3 pb-1 text-sm font-semibold text-slate-800">נראה כמו בקשה למדריך – מחכה לאישור שלך ({data.suggestions.length})</p>

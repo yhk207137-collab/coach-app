@@ -6,6 +6,7 @@ import { sendEmail, sendingDomainStatus, fromEmailAddress } from '../lib/email';
 import { gmailState, listIncomingMail, labelHandled } from './gmailInbox';
 import { isQuietTime } from '../assistant/time';
 import { getMarketingSettings, getWelcomeCampaign, buildForSend, guideAttachment, getBaseUrl, processQueue } from './marketing';
+import { consentAskHtml, consentAskText } from './guideMailLink';
 import { GUIDE_MAIL_SUBJECT, GUIDE_MAIL_SUBJECT_OLD, GUIDE_MAIL_SEARCH, GUIDE_MAIL_NOTICE, GUIDE_MAIL_LABEL, GUIDE_MAIL_SHORT, CONSENT_REPLY_SUBJECT, guideMailButtonHtml, shortSubjectCode } from './guideMailLink';
 export * from './guideMailLink';
 
@@ -187,7 +188,7 @@ export async function processGuideMailRequests() {
 
     // 2. Consent given afterwards: a reply "מאשר" (or the consent button) from someone who got the guide without it.
     const waiting = await prisma.contact.findMany({
-      where: { status: { in: ['NO_CONSENT', 'UNSUBSCRIBED'] }, email: { in: (await prisma.mailRequest.findMany({ where: { consent: false, status: 'sent', createdAt: { gte: new Date(Date.now() - 30 * 24 * 3600_000) } }, select: { email: true }, distinct: ['email'], take: 40 })).map((r) => r.email) } },
+      where: { status: { in: ['NO_CONSENT', 'UNSUBSCRIBED'] }, email: { in: (await prisma.mailRequest.findMany({ where: { consent: false, status: { in: ['sent', 'asked'] }, createdAt: { gte: new Date(Date.now() - 30 * 24 * 3600_000) } }, select: { email: true }, distinct: ['email'], orderBy: { createdAt: 'desc' }, take: 60 })).map((r) => r.email) } },
       select: { id: true, email: true },
     });
     if (waiting.length) {
@@ -208,7 +209,7 @@ export async function processGuideMailRequests() {
           await prisma.mailRequest.create({ data: { ...base, status: 'skip', note: 'תשובה בלי אישור' } });
           continue;
         }
-        const proof = (viaButton ? `שלח/ה מייל בנושא "${msg.subject.trim()}"` : 'השיב/ה למייל המדריך') + (text ? `: "${text.split('\n')[0].slice(0, 200)}"` : '');
+        const proof = (viaButton ? `שלח/ה מייל בנושא "${msg.subject.trim()}"` : `השיב/ה במייל ("${msg.subject.trim().slice(0, 80)}")`) + (text ? `: "${text.split('\n')[0].slice(0, 200)}"` : '');
         await prisma.contact.update({
           where: { id: contactId },
           data: { status: 'SUBSCRIBED', unsubscribedAt: null, consentAt: msg.receivedAt, consentText: proof.slice(0, 500), consentPage: 'mail', consentIp: '', consentMethod: 'email-reply' },
@@ -262,6 +263,91 @@ export async function approveSuggestion(id: string) {
   await labelHandled(row.gmailId, GUIDE_MAIL_LABEL).catch(() => undefined);
   setTimeout(() => void processQueue(), 500);
   return { status: done.status };
+}
+
+// ── Asking for consent later ────────────────────────────────────────────────
+// People who asked for the guide by email but did not agree to updates. Each gets one short, personal
+// email (no advertising) with the consent button; their answer is picked up like any consent reply.
+
+const noConsentWhere = { status: 'NO_CONSENT' as const, consentMethod: 'email-request-no-list' };
+const askedIds = async () => new Set((await prisma.mailRequest.findMany({ where: { status: 'asked' }, select: { contactId: true } })).map((r) => r.contactId));
+
+export async function noConsentCounts() {
+  const [people, asked] = await Promise.all([prisma.contact.findMany({ where: noConsentWhere, select: { id: true } }), askedIds()]);
+  return { total: people.length, notAsked: people.filter((p) => !asked.has(p.id)).length };
+}
+
+function askHtml(name: string | null, to: string, senderName: string) {
+  const hi = name ? `שלום ${name.split(/\s+/)[0]},` : 'שלום,';
+  return `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:24px 12px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#1e293b">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#fff;border-radius:14px" dir="rtl"><tr><td style="padding:26px 24px;font-size:16px;line-height:1.6">
+<p style="margin:0 0 12px">${hi}</p>
+<p style="margin:0 0 12px">לאחרונה ביקשת ממני את המדריך לעמותה מנצחת, ואני מקווה שהוא כבר עוזר לך.</p>
+<p style="margin:0 0 18px">מדי פעם אני שולח עדכונים וטיפים קצרים למנהלי עמותות. כדי לשלוח לך אותם אני צריך את האישור שלך. אם לא תאשר, לא תקבל ממני דיוורים.</p>
+${consentAskHtml(to)}
+<p style="margin:18px 0 0">בברכה,<br><b>${senderName}</b></p>
+</td></tr></table></td></tr></table></body></html>`;
+}
+
+// The people themselves, for the card: when they asked, and when (if) they were asked for consent.
+export async function noConsentPeople() {
+  const [people, asked] = await Promise.all([
+    prisma.contact.findMany({ where: noConsentWhere, select: { id: true, name: true, email: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 60 }),
+    prisma.mailRequest.findMany({ where: { status: 'asked' }, select: { contactId: true, createdAt: true } }),
+  ]);
+  const askedAt = new Map(asked.map((a) => [a.contactId, a.createdAt]));
+  return people.map((p) => ({ ...p, askedAt: askedAt.get(p.id) || null }));
+}
+
+async function sendAsk(p: { id: string; email: string; name: string | null }, settings: Awaited<ReturnType<typeof getMarketingSettings>>) {
+  await sendEmail(p.email, 'רוצה לקבל גם עדכונים?', askHtml(p.name, settings.replyTo, settings.senderName), [], {
+    logAs: 'בקשת אישור לדיוור',
+    logGroup: 'guide-mail:ask-consent',
+    fromName: settings.senderName,
+    replyTo: settings.replyTo,
+    text: `${p.name ? `שלום ${p.name.split(/\s+/)[0]},` : 'שלום,'}\nלאחרונה ביקשת ממני את המדריך לעמותה מנצחת. כדי לשלוח לך גם עדכונים וטיפים אני צריך את האישור שלך. אם לא תאשר, לא תקבל ממני דיוורים.\n${consentAskText(settings.replyTo)}\n\nבברכה, ${settings.senderName}`,
+    idempotencyKey: `ask-consent-${p.id}`,
+  });
+  await prisma.mailRequest.create({ data: { gmailId: `ask-${p.id}`, email: p.email, name: p.name, status: 'asked', contactId: p.id, receivedAt: new Date(), note: 'נשלחה בקשת אישור לדיוור' } });
+}
+
+async function readyToAsk() {
+  if (isQuietTime()) throw new Error('לא שולחים בשבת ובחג. נסה שוב במוצאי שבת או חג.');
+  if (!(await sendingDomainStatus()).ready) throw new Error('שליחת המיילים עוד לא מוכנה');
+  const settings = await getMarketingSettings();
+  if (!settings.replyTo) throw new Error('אין כתובת למענה בהגדרות הדיוור, ולכן לא יהיה לאן להשיב');
+  return settings;
+}
+
+// One person, from the button on their row. Once per person: the request is not something to repeat.
+export async function askConsentFromOne(contactId: string) {
+  const settings = await readyToAsk();
+  const p = await prisma.contact.findFirst({ where: { id: contactId, ...noConsentWhere }, select: { id: true, email: true, name: true } });
+  if (!p) throw new Error('האדם הזה כבר אישר, או שאינו ברשימה');
+  if ((await askedIds()).has(p.id)) throw new Error('כבר נשלחה לו בקשת אישור');
+  await sendAsk(p, settings);
+  return { sent: 1 };
+}
+
+export async function askConsentFromRequesters() {
+  const settings = await readyToAsk();
+  const asked = await askedIds();
+  const people = (await prisma.contact.findMany({ where: noConsentWhere, select: { id: true, email: true, name: true }, orderBy: { createdAt: 'asc' } }))
+    .filter((p) => !asked.has(p.id)).slice(0, 200);
+  let sent = 0, failed = 0;
+  for (const p of people) {
+    try {
+      await sendAsk(p, settings);
+      sent++;
+    } catch (err: any) {
+      failed++;
+      console.error('[GUIDE-MAIL] ask consent failed', p.email, err?.message || err);
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return { sent, failed };
 }
 
 export async function dismissSuggestion(id: string) {
