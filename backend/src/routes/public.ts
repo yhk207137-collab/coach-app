@@ -3,6 +3,7 @@ import { asyncRouter } from '../lib/asyncRouter';
 import { normalizeEmail } from './marketing';
 import { enqueueWelcome, verifyClick, getMarketingSettings, isGuideUrl } from '../services/marketing';
 import { safeUrl } from '../services/emailRender';
+import { isWidgetToken, widgetNumbers, widgetHtml } from '../services/liveWidget';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 const str = (v: unknown, max: number) => {
@@ -34,6 +35,15 @@ publicRouter.post('/install-report', async (req, res) => {
   const older = await prisma.installReport.findMany({ orderBy: { createdAt: 'desc' }, skip: INSTALL_REPORTS_KEPT, select: { id: true } });
   if (older.length) await prisma.installReport.deleteMany({ where: { id: { in: older.map((r) => r.id) } } });
   res.json({ ok: true });
+});
+
+// The home-screen widget: three numbers behind a secret link. ?format=json for widget apps that read JSON.
+publicRouter.get('/widget/:token', async (req, res) => {
+  if (!(await isWidgetToken(String(req.params.token || '')))) return res.status(404).send('לא נמצא');
+  const n = await widgetNumbers();
+  res.set('Cache-Control', 'no-store');
+  if (req.query.format === 'json') return res.json(n);
+  res.type('html').send(widgetHtml(n));
 });
 
 publicRouter.post('/subscribe', async (req, res) => {

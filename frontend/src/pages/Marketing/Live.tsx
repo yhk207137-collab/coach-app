@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import clsx from 'clsx';
-import { UserPlus, Mail, ChevronLeft, Loader2, Smartphone, X } from 'lucide-react';
+import { UserPlus, Mail, ChevronLeft, Loader2, Smartphone, X, Copy, LayoutGrid } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../../services/api';
 
 interface LiveData {
@@ -75,6 +76,13 @@ export default function LivePage() {
     if (offer) { await offer.prompt(); offer = null; setCanInstall(false); } else setShowHow(true);
   };
   const iphone = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const [widget, setWidget] = useState<{ url: string; json: string } | null>(null);
+  const openWidget = async () => {
+    try { setWidget((await api.get('/marketing/live/widget')).data); } catch { toast.error('לא הצלחתי להביא את הקישור'); }
+  };
+  const copy = async (t: string) => {
+    try { await navigator.clipboard.writeText(t); toast.success('הקישור הועתק'); } catch { toast.error('לא הצלחתי להעתיק'); }
+  };
 
   return (
     <div className="min-h-screen bg-[#0A1E3C] text-white flex justify-center" dir="rtl">
@@ -149,6 +157,18 @@ export default function LivePage() {
           <Link to="/marketing/tracking" className="text-[11px] text-[#5CE1E6]">למעקב המלא</Link>
           {!standalone() && <button onClick={install} className="text-[11px] text-slate-300 flex items-center gap-1"><Smartphone className="w-3 h-3" /> הוספה למסך הבית</button>}
         </div>
+        <button onClick={openWidget} className="mt-3 w-full rounded-xl border border-white/15 text-xs text-slate-200 py-2 flex items-center justify-center gap-1.5">
+          <LayoutGrid className="w-3.5 h-3.5 text-[#5CE1E6]" /> קוביה קטנה למסך הבית (ווידג'ט)
+        </button>
+        {widget && (
+          <div className="mt-2 rounded-xl bg-white/[0.06] border border-white/10 p-3 text-[11px] text-slate-300 leading-relaxed space-y-2">
+            <p>זה הקישור לקוביה: שלושה מספרים בלבד, נרשמו · הורידו · פתחו מייל. אין בו שמות, ואין צורך בסיסמה, ולכן <b className="text-white">לא לשתף אותו</b>.</p>
+            <div className="rounded-lg bg-[#0A1E3C] p-2 break-all" dir="ltr">{widget.url}</div>
+            <button onClick={() => copy(widget.url)} className="w-full rounded-lg bg-[#5CE1E6] text-[#0A1E3C] font-bold py-2 flex items-center justify-center gap-1.5"><Copy className="w-3.5 h-3.5" /> העתקת הקישור</button>
+            <p>באנדרואיד: מתקינים מחנות Play אפליקציית ווידג'ט שמציגה דף אינטרנט (מחפשים "web widget"), מוסיפים את הווידג'ט שלה למסך הבית בגודל קטן, ומדביקים בה את הקישור.</p>
+            <iframe title="תצוגה" src={widget.url} className="w-full h-24 rounded-lg border-0" />
+          </div>
+        )}
         {!standalone() && (showHow || !canInstall) && (
           <p className="text-[11px] text-slate-400 mt-1.5 px-1 leading-relaxed">
             {iphone
