@@ -794,6 +794,7 @@ router.get('/live', async (_req, res) => {
       downloads: downloads.filter((d) => isToday(d.at)).length,
     },
     lastHour: new Set(visits.filter((v) => v.createdAt.getTime() > now.getTime() - 3600_000).map((v) => v.visitorId)).size,
+    lastHourSignups: joined.filter((c) => c.createdAt.getTime() > now.getTime() - 3600_000).length,
     latest: joined.slice(0, 12).map((c) => ({
       id: c.id, name: c.name || c.email.split('@')[0], at: c.createdAt, source: where(c.source, c.consentMethod), onList: c.status === 'SUBSCRIBED',
     })),
