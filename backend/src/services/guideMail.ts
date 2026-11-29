@@ -6,7 +6,7 @@ import { sendEmail, sendingDomainStatus, fromEmailAddress } from '../lib/email';
 import { gmailState, listIncomingMail, labelHandled } from './gmailInbox';
 import { isQuietTime } from '../assistant/time';
 import { getMarketingSettings, getWelcomeCampaign, buildForSend, guideAttachment, getBaseUrl, processQueue } from './marketing';
-import { GUIDE_MAIL_SUBJECT, GUIDE_MAIL_SUBJECT_OLD, GUIDE_MAIL_SEARCH, GUIDE_MAIL_NOTICE, GUIDE_MAIL_LABEL, CONSENT_REPLY_SUBJECT, guideMailButtonHtml } from './guideMailLink';
+import { GUIDE_MAIL_SUBJECT, GUIDE_MAIL_SUBJECT_OLD, GUIDE_MAIL_SEARCH, GUIDE_MAIL_NOTICE, GUIDE_MAIL_LABEL, GUIDE_MAIL_SHORT, CONSENT_REPLY_SUBJECT, guideMailButtonHtml, shortSubjectCode } from './guideMailLink';
 export * from './guideMailLink';
 
 const LIST = 'המדריך לעמותה מנצחת';
@@ -141,7 +141,7 @@ export async function processGuideMailRequests() {
     const notAPerson = (email: string, automatic: boolean) => automatic || !EMAIL_RE.test(email) || own.has(email) || BAD_SENDER.test(email);
 
     // 1. Requests sent with the button's subject.
-    const messages = await listIncomingMail(`subject:"${GUIDE_MAIL_SEARCH}" newer_than:14d -in:sent -in:drafts -in:chats`, 50);
+    const messages = await listIncomingMail(`{subject:"${GUIDE_MAIL_SEARCH}" subject:${GUIDE_MAIL_SHORT}} newer_than:14d -in:sent -in:drafts -in:chats`, 50);
     const seen = await seenIn(messages.map((m) => m.id));
     for (const msg of messages.reverse()) { // oldest first
       if (seen.has(msg.id)) continue;
@@ -150,8 +150,9 @@ export async function processGuideMailRequests() {
 
       const { email, name: fromName } = parseFrom(msg.from);
       const subject = msg.subject.trim();
+      const short = shortSubjectCode(subject);
       const consentInSubject = subject.startsWith(GUIDE_MAIL_SUBJECT);
-      const subjectOk = consentInSubject || subject.startsWith(GUIDE_MAIL_SUBJECT_OLD);
+      const subjectOk = consentInSubject || !!short || subject.startsWith(GUIDE_MAIL_SUBJECT_OLD);
       const record = (st: string, extra: Record<string, unknown> = {}) =>
         prisma.mailRequest.create({ data: { gmailId: msg.id, email: email.slice(0, 120), receivedAt: msg.receivedAt, status: st, subject: subject.slice(0, 200), ...extra } });
 
@@ -164,10 +165,10 @@ export async function processGuideMailRequests() {
       const name = parseName(msg.body) || fromName || null;
       // The subject itself says "and updates by email" (with the notice under the button); an older button's
       // request counts only when its body still has the consent sentence.
-      const consentText = consentInSubject
-        ? `שלח/ה מייל בנושא "${subject}". ליד הכפתור נכתב: "${GUIDE_MAIL_NOTICE}"${consentLine(msg.body) ? ` ובגוף המייל: "${consentLine(msg.body)}"` : ''}`.slice(0, 500)
+      const consentText = consentInSubject || short
+        ? `שלח/ה מייל בנושא "${subject}"${short ? ' (הקישור הקצר)' : ''}. ליד ${short ? 'הקישור' : 'הכפתור'} נכתב: "${GUIDE_MAIL_NOTICE}"${consentLine(msg.body) ? ` ובגוף המייל: "${consentLine(msg.body)}"` : ''}`.slice(0, 500)
         : consentLine(msg.body);
-      const code = await promoCode(subject);
+      const code = short ? (short.code && (await prisma.promotion.findUnique({ where: { code: short.code } })) ? short.code : null) : await promoCode(subject);
       if (await recentlyGot(email)) {
         await record('duplicate', { name, code, consent: !!consentText, note: 'כבר קיבל את המדריך ב־24 השעות האחרונות' });
         await labelHandled(msg.id, GUIDE_MAIL_LABEL).catch(() => undefined);
@@ -220,7 +221,7 @@ export async function processGuideMailRequests() {
     }
 
     // 3. Mails written freely that look like a request for the guide: kept for the owner to approve.
-    const free = await listIncomingMail(`newer_than:14d -in:sent -in:drafts -in:chats -label:"${GUIDE_MAIL_LABEL}" -subject:"${GUIDE_MAIL_SEARCH}" -subject:"${CONSENT_REPLY_SUBJECT}" מדריך`, 25);
+    const free = await listIncomingMail(`newer_than:14d -in:sent -in:drafts -in:chats -label:"${GUIDE_MAIL_LABEL}" -subject:"${GUIDE_MAIL_SEARCH}" -subject:${GUIDE_MAIL_SHORT} -subject:"${CONSENT_REPLY_SUBJECT}" מדריך`, 25);
     const seenFree = await seenIn(free.map((m) => m.id));
     for (const msg of free) {
       if (seenFree.has(msg.id)) continue;

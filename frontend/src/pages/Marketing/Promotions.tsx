@@ -209,7 +209,7 @@ export default function PromotionsCard() {
 
 // ---- Guide by email ----
 
-interface Snippet { mailto: string; html: string; text: string; preview: string }
+interface Snippet { mailto: string; html: string; text: string; preview: string; short: string; shortText: string }
 
 export function MailButtonModal({ code, name, onClose }: { code: string | null; name: string | null; onClose: () => void }) {
   const { data, isLoading, error } = useQuery<Snippet>({
@@ -235,7 +235,9 @@ export function MailButtonModal({ code, name, onClose }: { code: string | null; 
               <iframe title="תצוגה" srcDoc={data.preview} className="w-full h-36 bg-white" />
             </div>
             <div className="grid gap-2">
-              <button type="button" onClick={() => copy(data.html, 'קוד הכפתור הועתק')} className="btn-primary justify-center"><Copy className="w-4 h-4" /> העתקת קוד הכפתור (HTML)</button>
+              <button type="button" onClick={() => copy(data.shortText, 'ההודעה הועתקה')} className="btn-primary justify-center"><Copy className="w-4 h-4" /> העתקת הודעה מוכנה עם קישור קצר (לפורום / וואטסאפ)</button>
+              <p className="text-xs text-slate-500 -mt-1 px-1" dir="ltr">{data.short}</p>
+              <button type="button" onClick={() => copy(data.html, 'קוד הכפתור הועתק')} className="btn-secondary justify-center"><Copy className="w-4 h-4" /> העתקת קוד הכפתור (HTML)</button>
               <button type="button" onClick={() => copy(data.mailto)} className="btn-secondary justify-center"><Link2 className="w-4 h-4" /> העתקת הקישור בלבד (לשים על כפתור קיים)</button>
               <button type="button" onClick={() => copy(data.text, 'הטקסט הועתק')} className="btn-ghost justify-center text-sm">העתקת הסבר בטקסט רגיל (למייל בלי עיצוב)</button>
             </div>
