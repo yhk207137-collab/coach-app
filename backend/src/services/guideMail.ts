@@ -291,26 +291,55 @@ ${consentAskHtml(to)}
 </td></tr></table></td></tr></table></body></html>`;
 }
 
-export async function askConsentFromRequesters() {
+// The people themselves, for the card: when they asked, and when (if) they were asked for consent.
+export async function noConsentPeople() {
+  const [people, asked] = await Promise.all([
+    prisma.contact.findMany({ where: noConsentWhere, select: { id: true, name: true, email: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 60 }),
+    prisma.mailRequest.findMany({ where: { status: 'asked' }, select: { contactId: true, createdAt: true } }),
+  ]);
+  const askedAt = new Map(asked.map((a) => [a.contactId, a.createdAt]));
+  return people.map((p) => ({ ...p, askedAt: askedAt.get(p.id) || null }));
+}
+
+async function sendAsk(p: { id: string; email: string; name: string | null }, settings: Awaited<ReturnType<typeof getMarketingSettings>>) {
+  await sendEmail(p.email, 'רוצה לקבל גם עדכונים?', askHtml(p.name, settings.replyTo, settings.senderName), [], {
+    logAs: 'בקשת אישור לדיוור',
+    logGroup: 'guide-mail:ask-consent',
+    fromName: settings.senderName,
+    replyTo: settings.replyTo,
+    text: `${p.name ? `שלום ${p.name.split(/\s+/)[0]},` : 'שלום,'}\nלאחרונה ביקשת ממני את המדריך לעמותה מנצחת. כדי לשלוח לך גם עדכונים וטיפים אני צריך את האישור שלך. אם לא תאשר, לא תקבל ממני דיוורים.\n${consentAskText(settings.replyTo)}\n\nבברכה, ${settings.senderName}`,
+    idempotencyKey: `ask-consent-${p.id}`,
+  });
+  await prisma.mailRequest.create({ data: { gmailId: `ask-${p.id}`, email: p.email, name: p.name, status: 'asked', contactId: p.id, receivedAt: new Date(), note: 'נשלחה בקשת אישור לדיוור' } });
+}
+
+async function readyToAsk() {
   if (isQuietTime()) throw new Error('לא שולחים בשבת ובחג. נסה שוב במוצאי שבת או חג.');
   if (!(await sendingDomainStatus()).ready) throw new Error('שליחת המיילים עוד לא מוכנה');
   const settings = await getMarketingSettings();
   if (!settings.replyTo) throw new Error('אין כתובת למענה בהגדרות הדיוור, ולכן לא יהיה לאן להשיב');
+  return settings;
+}
+
+// One person, from the button on their row. Once per person: the request is not something to repeat.
+export async function askConsentFromOne(contactId: string) {
+  const settings = await readyToAsk();
+  const p = await prisma.contact.findFirst({ where: { id: contactId, ...noConsentWhere }, select: { id: true, email: true, name: true } });
+  if (!p) throw new Error('האדם הזה כבר אישר, או שאינו ברשימה');
+  if ((await askedIds()).has(p.id)) throw new Error('כבר נשלחה לו בקשת אישור');
+  await sendAsk(p, settings);
+  return { sent: 1 };
+}
+
+export async function askConsentFromRequesters() {
+  const settings = await readyToAsk();
   const asked = await askedIds();
   const people = (await prisma.contact.findMany({ where: noConsentWhere, select: { id: true, email: true, name: true }, orderBy: { createdAt: 'asc' } }))
     .filter((p) => !asked.has(p.id)).slice(0, 200);
   let sent = 0, failed = 0;
   for (const p of people) {
     try {
-      await sendEmail(p.email, 'רוצה לקבל גם עדכונים?', askHtml(p.name, settings.replyTo, settings.senderName), [], {
-        logAs: 'בקשת אישור לדיוור',
-        logGroup: 'guide-mail:ask-consent',
-        fromName: settings.senderName,
-        replyTo: settings.replyTo,
-        text: `${p.name ? `שלום ${p.name.split(/\s+/)[0]},` : 'שלום,'}\nלאחרונה ביקשת ממני את המדריך לעמותה מנצחת. כדי לשלוח לך גם עדכונים וטיפים אני צריך את האישור שלך. אם לא תאשר, לא תקבל ממני דיוורים.\n${consentAskText(settings.replyTo)}\n\nבברכה, ${settings.senderName}`,
-        idempotencyKey: `ask-consent-${p.id}`,
-      });
-      await prisma.mailRequest.create({ data: { gmailId: `ask-${p.id}`, email: p.email, name: p.name, status: 'asked', contactId: p.id, receivedAt: new Date(), note: 'נשלחה בקשת אישור לדיוור' } });
+      await sendAsk(p, settings);
       sent++;
     } catch (err: any) {
       failed++;
