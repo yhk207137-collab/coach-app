@@ -756,6 +756,54 @@ router.post('/guide-mail/run', async (_req, res) => {
   res.json(await processGuideMailRequests());
 });
 
+// ---- Live: a small screen for the phone's home screen — today's numbers and who just joined ----
+router.get('/live', async (_req, res) => {
+  const now = new Date();
+  const today = israelDay(now);
+  const since = new Date(now.getTime() - 36 * 3600_000);
+  const realPages = {
+    AND: [
+      ...(process.env.NODE_ENV === 'production' ? [{ NOT: { page: { startsWith: 'localhost' } } }] : []),
+      { NOT: { OR: ['/thank-you', '/pgisha', '/book'].map((p) => ({ page: { contains: p } })) } },
+    ],
+  };
+  const [visits, joined, downloads, promos, waiting, subscribers] = await Promise.all([
+    prisma.pageVisit.findMany({ where: { createdAt: { gte: since }, ...realPages }, select: { visitorId: true, createdAt: true } }),
+    prisma.contact.findMany({
+      where: { createdAt: { gte: since }, consentMethod: { in: ['checkbox', 'form', 'email-request', 'email-request-no-list', 'email-reply'] } },
+      orderBy: { createdAt: 'desc' }, take: 200,
+      select: { id: true, name: true, email: true, source: true, status: true, consentMethod: true, createdAt: true },
+    }),
+    prisma.$queryRaw<{ at: Date }[]>`
+      SELECT min("downloadedAt") AS at FROM "CampaignSend" WHERE "downloadedAt" IS NOT NULL GROUP BY "contactId" HAVING min("downloadedAt") >= ${since}`,
+    prisma.promotion.findMany({ where: { date: { gte: new Date(now.getTime() - 14 * 24 * 3600_000) } }, orderBy: { date: 'desc' }, take: 6 }),
+    prisma.mailRequest.count({ where: { status: 'suggested' } }),
+    prisma.contact.count({ where: { status: 'SUBSCRIBED' } }),
+  ]);
+  const allPromos = await prisma.promotion.findMany({ select: { code: true, name: true } });
+  const promoName = new Map(allPromos.map((p) => [p.code, p.name]));
+  const where = (source: string | null, method: string | null) =>
+    (source && promoName.get(source.toLowerCase())) || (method?.startsWith('email-') ? 'בקשה במייל' : sourceLabel(source, null));
+  const isToday = (d: Date) => israelDay(d) === today;
+  const stats = await promoStats(promos.map((p) => p.code));
+  res.json({
+    now,
+    today: {
+      visitors: new Set(visits.filter((v) => isToday(v.createdAt)).map((v) => v.visitorId)).size,
+      signups: joined.filter((c) => isToday(c.createdAt)).length,
+      downloads: downloads.filter((d) => isToday(d.at)).length,
+    },
+    lastHour: new Set(visits.filter((v) => v.createdAt.getTime() > now.getTime() - 3600_000).map((v) => v.visitorId)).size,
+    lastHourSignups: joined.filter((c) => c.createdAt.getTime() > now.getTime() - 3600_000).length,
+    latest: joined.slice(0, 12).map((c) => ({
+      id: c.id, name: c.name || c.email.split('@')[0], at: c.createdAt, source: where(c.source, c.consentMethod), onList: c.status === 'SUBSCRIBED',
+    })),
+    promotions: promos.map((p) => ({ id: p.id, name: p.name, day: israelDay(p.date), ...stats.get(p.code)! })),
+    waiting,
+    subscribers,
+  });
+});
+
 router.get('/tracking', async (req, res) => {
   const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 0;
   const from = days ? new Date(Date.now() - days * 24 * 3600_000) : new Date(0);

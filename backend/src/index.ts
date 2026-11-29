@@ -4,6 +4,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import path from 'path';
+import fs from 'fs';
 import rateLimit from 'express-rate-limit';
 import cron from 'node-cron';
 import multer from 'multer';
@@ -151,6 +152,14 @@ app.use('/api/sent-emails', sentEmailRoutes);
 app.get('/api/health', (_, res) =>
   res.json({ ok: true, version: (process.env.RAILWAY_GIT_COMMIT_SHA || 'dev').slice(0, 7) })
 );
+
+// The live campaign screen, added to the phone's home screen as its own icon: same app, its own manifest.
+app.get('/live', (_req, res) => {
+  fs.readFile(path.join(publicDir, 'index.html'), 'utf8', (err, html) => {
+    if (err) return res.status(200).json({ ok: true, note: 'Frontend not built yet' });
+    res.type('html').send(html.replace('href="/manifest.json"', 'href="/manifest-live.json"').replace(/<title>[^<]*<\/title>/, '<title>הקמפיין עכשיו</title>'));
+  });
+});
 
 // SPA fallback — serve index.html for all non-API routes
 app.get('*', (_req, res) => {

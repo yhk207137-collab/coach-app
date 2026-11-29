@@ -30,6 +30,7 @@ import ContactsPage from './pages/Marketing/Contacts';
 import CampaignsPage from './pages/Marketing/Campaigns';
 import CampaignReport from './pages/Marketing/Report';
 import TrackingPage from './pages/Marketing/Tracking';
+import LivePage from './pages/Marketing/Live';
 import SentEmailsPage from './pages/Marketing/SentEmails';
 import AlertsPage from './pages/Alerts';
 import CampaignEditor from './pages/Marketing/Editor';
@@ -109,6 +110,7 @@ export default function App() {
           <Route path="/marketing/sent" element={<SentEmailsPage />} />
         </Route>
         <Route path="/marketing/campaigns/:id/edit" element={<RequireCoach><CampaignEditor /></RequireCoach>} />
+        <Route path="/live" element={<RequireCoach><LivePage /></RequireCoach>} />
         <Route path="/unsubscribe/:token" element={<Unsubscribe />} />
 
         <Route path="/sign-contract/:id" element={<SignContract />} />
