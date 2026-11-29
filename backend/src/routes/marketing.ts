@@ -13,7 +13,7 @@ import { STARTERS, StarterKey } from '../services/emailStarters';
 import { gmailConnectUrl } from '../services/gmailInbox';
 import { widgetToken } from '../services/liveWidget';
 import { shortGuideMailto, GUIDE_MAIL_SHORT } from '../services/guideMailLink';
-import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule, approveSuggestion, dismissSuggestion } from '../services/guideMail';
+import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule, approveSuggestion, dismissSuggestion, noConsentCounts, askConsentFromRequesters } from '../services/guideMail';
 import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
   startCampaign, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
@@ -706,12 +706,13 @@ const snippet = (to: string, code: string | null) => ({
 });
 
 router.get('/guide-mail', async (_req, res) => {
-  const [status, recent, counts, schedule, suggestions] = await Promise.all([
+  const [status, recent, counts, schedule, suggestions, noConsent] = await Promise.all([
     guideMailStatus(),
     prisma.mailRequest.findMany({ where: { status: { notIn: ['skip', 'suggested'] } }, orderBy: { createdAt: 'desc' }, take: 40 }),
     prisma.mailRequest.groupBy({ by: ['status'], _count: true }),
     guideMailSchedule(),
     prisma.mailRequest.findMany({ where: { status: 'suggested' }, orderBy: { receivedAt: 'desc' }, take: 20 }),
+    noConsentCounts(),
   ]);
   const promoNames = new Map((await prisma.promotion.findMany({ select: { code: true, name: true } })).map((p) => [p.code, p.name]));
   res.json({
@@ -720,6 +721,7 @@ router.get('/guide-mail', async (_req, res) => {
     counts: Object.fromEntries(counts.map((c) => [c.status, c._count])),
     recent: recent.map((r) => ({ ...r, promotion: r.code ? promoNames.get(r.code) || r.code : null })),
     suggestions,
+    noConsent,
     snippet: status.address ? snippet(status.address, null) : null,
   });
 });
@@ -754,6 +756,14 @@ router.post('/guide-mail/requests/:id/approve', async (req, res) => {
 router.post('/guide-mail/requests/:id/dismiss', async (req, res) => {
   await dismissSuggestion(req.params.id);
   res.json({ ok: true });
+});
+
+router.post('/guide-mail/ask-consent', async (_req, res) => {
+  try {
+    res.json(await askConsentFromRequesters());
+  } catch (err: any) {
+    res.status(400).json({ error: String(err?.message || err) });
+  }
 });
 
 router.post('/guide-mail/run', async (_req, res) => {
