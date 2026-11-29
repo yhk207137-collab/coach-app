@@ -7,6 +7,15 @@ const esc = (s: unknown) =>
 export const GUIDE_MAIL_SUBJECT = 'בקשה לקבלת המדריך ועדכונים במייל';
 // Buttons sent before the consent moved into the subject; still handled, consent taken from the body.
 export const GUIDE_MAIL_SUBJECT_OLD = 'בקשה לקבלת המדריך לעמותה מנצחת';
+// A short subject for a short link to pass around (forums, kosher mail): mailto:...?subject=madrich-<code>.
+// Easy to type by hand too. The consent is the notice written next to the link.
+export const GUIDE_MAIL_SHORT = 'madrich';
+export const shortGuideMailto = (to: string, code?: string | null) => `mailto:${to}?subject=${GUIDE_MAIL_SHORT}${code ? `-${code}` : ''}`;
+export const shortSubjectCode = (subject: string) => {
+  const m = subject.trim().match(/^madrich(?:[-\s]+([a-z0-9][a-z0-9-]{1,29}))?\s*$/i);
+  return m ? { code: (m[1] || '').toLowerCase() || null } : null;
+};
+
 // The words both share, for the Gmail search.
 export const GUIDE_MAIL_SEARCH = 'בקשה לקבלת המדריך';
 export const GUIDE_MAIL_CONSENT = 'ומאשר/ת קבלת עדכונים במייל. אפשר להסיר בכל עת.';
