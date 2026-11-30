@@ -365,7 +365,7 @@ export default function ClientDetail() {
         />
       )}
       {printMeetings && client.meetings && (
-        <ClientMeetingsPrint clientName={client.businessName ? `${client.fullName} · ${client.businessName}` : client.fullName} meetings={client.meetings.map((m) => ({ id: m.id, date: String(m.date), type: m.type }))} onClose={() => setPrintMeetings(false)} />
+        <ClientMeetingsPrint clientName={client.businessName ? `${client.fullName} · ${client.businessName}` : client.fullName} meetings={client.meetings.map((m) => ({ id: m.id, date: String(m.date), type: m.type, chargeStatus: m.chargeStatus, chargedAmount: m.chargedAmount }))} payment={(client as any).payments?.[0] ?? null} onClose={() => setPrintMeetings(false)} />
       )}
       {newMeeting && <MeetingModal clientId={id!} onClose={() => setNewMeeting(false)} onSaved={() => { invalidate(); setNewMeeting(false); }} />}
       {editMeeting && <MeetingModal meeting={editMeeting} onClose={() => setEditMeeting(null)} onSaved={() => { invalidate(); setEditMeeting(null); }} />}
