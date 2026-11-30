@@ -28,6 +28,8 @@ export function useMoneyRefresh(onUpdated?: () => void) {
   const qc = useQueryClient();
   return (clientId?: string) => {
     if (clientId) qc.invalidateQueries({ queryKey: ['payment', clientId] });
+    if (clientId) qc.invalidateQueries({ queryKey: ['account-check', clientId] });
+    qc.invalidateQueries({ queryKey: ['account-checks'] });
     for (const queryKey of [['received-payments'], ['clients-with-payments'], ['clients'], ['alerts'], ['accounting'], ['receivables'], ['dashboard']]) qc.invalidateQueries({ queryKey });
     onUpdated?.();
   };

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireCoach, AuthRequest } from '../middleware/auth';
+import { checkAccount, fixAccount, accountsOff } from '../services/accountCheck';
 
 const router = Router();
 
@@ -81,6 +82,21 @@ router.get('/accounting/received', requireAuth, requireCoach, async (_req, res) 
   }
 });
 
+// Account checks: the running totals against the meetings, charges and payments they come from.
+router.get('/checks/all', requireAuth, requireCoach, async (_req, res) => {
+  res.json(await accountsOff());
+});
+router.get('/:clientId/check', requireAuth, requireCoach, async (req, res) => {
+  const r = await checkAccount(req.params.clientId);
+  if (!r) return res.status(404).json({ error: 'הלקוח לא נמצא' });
+  res.json(r);
+});
+router.post('/:clientId/fix', requireAuth, requireCoach, async (req, res) => {
+  const r = await fixAccount(req.params.clientId);
+  if (!r) return res.status(404).json({ error: 'הלקוח לא נמצא' });
+  res.json(r);
+});
+
 router.get('/:clientId', requireAuth, async (req: AuthRequest, res) => {
   try {
     const { clientId } = req.params;
@@ -116,6 +132,23 @@ router.post('/:clientId', requireAuth, requireCoach, async (req: AuthRequest, re
     const totalAmount = parseFloat(req.body.totalAmount);
     if (isNaN(totalAmount) || totalAmount < 0) return res.status(400).json({ error: 'סכום לא תקין' });
     const next = nextPaymentDate ? new Date(nextPaymentDate) : null;
+    const client = await prisma.client.findUnique({ where: { id: req.params.clientId }, select: { clientType: true } });
+    if (client?.clientType === 'SESSION') {
+      // A client who pays per meeting: the typed total is kept as a visible adjustment line, so the
+      // account keeps adding up from its meetings and charges instead of being overwritten.
+      const current = await prisma.payment.findUnique({ where: { clientId: req.params.clientId } });
+      const diff = Math.round((totalAmount - (current?.totalAmount ?? 0)) * 100) / 100;
+      const payment = await prisma.$transaction(async (tx) => {
+        const p = await tx.payment.upsert({
+          where: { clientId: req.params.clientId },
+          update: { ...(diff ? { totalAmount: { increment: diff } } : {}), ...(nextPaymentDate !== undefined ? { nextPaymentDate: next } : {}) },
+          create: { clientId: req.params.clientId, totalAmount, nextPaymentDate: next },
+        });
+        if (diff) await tx.paymentCharge.create({ data: { paymentId: p.id, amount: diff, note: diff > 0 ? 'התאמה ידנית של הסכום הכולל' : 'הפחתה ידנית של הסכום הכולל' } });
+        return tx.payment.findUnique({ where: { id: p.id }, include: { history: true } });
+      });
+      return res.json(payment);
+    }
     const payment = await prisma.payment.upsert({
       where: { clientId: req.params.clientId },
       update: { totalAmount, ...(nextPaymentDate !== undefined ? { nextPaymentDate: next } : {}) },

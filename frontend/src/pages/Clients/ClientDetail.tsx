@@ -19,6 +19,7 @@ import TaskModal from '../Tasks/TaskModal';
 import ClientProjects, { isRunning } from './ClientProjects';
 import PaymentPanel from '../Payments/PaymentPanel';
 import ClientMoney from '../Payments/ClientMoney';
+import AccountCheck from '../Payments/AccountCheck';
 import MeetingBilling, { ChargeBadge } from './MeetingBilling';
 import ClientMeetingsPrint from './ClientMeetingsPrint';
 import { useMutation } from '@tanstack/react-query';
@@ -170,6 +171,7 @@ export default function ClientDetail() {
       </div>
 
       <ClientMoney client={client} onUpdated={invalidate} onShowAll={tab === 'payments' ? undefined : () => setTab('payments')} />
+      <AccountCheck clientId={client.id} />
 
       {client.clientType === 'SESSION' && (!projectsFirst || tab === 'timeline') && <MeetingBilling client={client} onChanged={invalidate} />}
 
