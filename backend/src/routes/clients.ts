@@ -37,7 +37,7 @@ router.get('/:id', requireAuth, async (req: AuthRequest, res) => {
           orderBy: { date: 'desc' },
         },
         tasks: { orderBy: { createdAt: 'desc' } },
-        payments: { include: { history: { orderBy: { date: 'desc' } } } },
+        payments: { include: { history: { orderBy: { date: 'desc' } }, charges: { orderBy: { date: 'asc' } } } },
         documents: { orderBy: { createdAt: 'desc' } },
         projects: { include: { subProjects: true, tasks: true }, orderBy: { createdAt: 'desc' } },
         user: { select: { email: true } },
