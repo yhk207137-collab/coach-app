@@ -2,6 +2,7 @@
 // to "total", a payment adds to "paid"), so a total typed by hand or an old change can leave them off.
 // Here they are recomputed from the meetings charged, the extra charges and the payments received.
 import { prisma } from '../lib/prisma';
+import { chargeMeeting } from './meetingBilling';
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const israelDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -11,6 +12,7 @@ export type AccountIssue =
   | { kind: 'total'; recorded: number; expected: number; diff: number }
   | { kind: 'paid'; recorded: number; expected: number; diff: number }
   | { kind: 'undecided'; count: number; dates: string[]; price: number | null }
+  | { kind: 'skipped'; count: number; dates: string[] }
   | { kind: 'dupMeetings'; dates: string[] }
   | { kind: 'dupPayments'; items: { date: string; amount: number }[] };
 
@@ -46,6 +48,9 @@ function analyse(client: NonNullable<Awaited<ReturnType<typeof load>>>, now = ne
   if (perMeeting) {
     const waiting = client.meetings.filter((m) => m.date <= now && (!m.chargeStatus || m.chargeStatus === 'PENDING'));
     if (waiting.length) issues.push({ kind: 'undecided', count: waiting.length, dates: waiting.map((m) => israelDay(m.date)), price: client.sessionPrice });
+    // Meetings marked "no charge" that are not intro meetings: usually marked so before the price was set.
+    const skipped = client.meetings.filter((m) => m.date <= now && m.chargeStatus === 'SKIPPED' && !/היכרות|הכרות/.test(m.type));
+    if (skipped.length) issues.push({ kind: 'skipped', count: skipped.length, dates: skipped.map((m) => israelDay(m.date)) });
   }
   // The same day and hour twice: most likely typed in twice.
   const seen = new Map<string, number>();
@@ -67,6 +72,7 @@ function analyse(client: NonNullable<Awaited<ReturnType<typeof load>>>, now = ne
     clientId: client.id,
     clientName: client.fullName,
     perMeeting,
+    sessionPrice: client.sessionPrice,
     recorded: { total: round(p?.totalAmount ?? 0), paid: round(p?.paidAmount ?? 0) },
     computed: { total: expectedTotal, paid: paidSum, meetingSum, chargesSum, chargedCount: charged.length, meetingsCount: client.meetings.filter((m) => m.date <= now).length },
     issues,
@@ -99,4 +105,18 @@ export async function accountsOff() {
     if (r && r.issues.some((i) => i.kind === 'total' || i.kind === 'paid')) out.push(r);
   }
   return out;
+}
+
+// Charges every past meeting that was not charged (and, if asked, those marked "no charge") at one price,
+// then sets the account's totals to what everything adds up to.
+export async function chargeAllPast(clientId: string, amount: number, includeSkipped: boolean, now = new Date()) {
+  const statuses = includeSkipped ? ['PENDING', 'SKIPPED'] : ['PENDING'];
+  const meetings = await prisma.meeting.findMany({
+    where: { clientId, date: { lte: now }, OR: [{ chargeStatus: null }, { chargeStatus: { in: statuses as any } }] },
+    select: { id: true },
+  });
+  let charged = 0;
+  for (const m of meetings) if (await chargeMeeting(m.id, amount)) charged++;
+  const after = await fixAccount(clientId);
+  return { charged, added: charged * amount, account: after };
 }

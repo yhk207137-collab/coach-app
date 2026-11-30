@@ -10,6 +10,7 @@ type Issue =
   | { kind: 'total'; recorded: number; expected: number; diff: number }
   | { kind: 'paid'; recorded: number; expected: number; diff: number }
   | { kind: 'undecided'; count: number; dates: string[]; price: number | null }
+  | { kind: 'skipped'; count: number; dates: string[] }
   | { kind: 'dupMeetings'; dates: string[] }
   | { kind: 'dupPayments'; items: { date: string; amount: number }[] };
 
@@ -17,6 +18,7 @@ export interface AccountCheckResult {
   clientId: string;
   clientName: string;
   perMeeting: boolean;
+  sessionPrice: number | null;
   recorded: { total: number; paid: number };
   computed: { total: number; paid: number; meetingSum: number; chargesSum: number; chargedCount: number; meetingsCount: number };
   issues: Issue[];
@@ -28,6 +30,9 @@ const d = (iso: string) => { const [y, m, dd] = iso.slice(0, 10).split('-'); ret
 export default function AccountCheck({ clientId }: { clientId: string }) {
   const qc = useQueryClient();
   const [fixing, setFixing] = useState(false);
+  const [price, setPrice] = useState('');
+  const [withSkipped, setWithSkipped] = useState(true);
+  const [charging, setCharging] = useState(false);
   const { data } = useQuery<AccountCheckResult>({
     queryKey: ['account-check', clientId],
     queryFn: () => api.get(`/payments/${clientId}/check`).then((r) => r.data),
@@ -39,11 +44,32 @@ export default function AccountCheck({ clientId }: { clientId: string }) {
   const undecided = data.issues.find((i) => i.kind === 'undecided') as Extract<Issue, { kind: 'undecided' }> | undefined;
   const dupM = data.issues.find((i) => i.kind === 'dupMeetings') as Extract<Issue, { kind: 'dupMeetings' }> | undefined;
   const dupP = data.issues.find((i) => i.kind === 'dupPayments') as Extract<Issue, { kind: 'dupPayments' }> | undefined;
+  const skipped = data.issues.find((i) => i.kind === 'skipped') as Extract<Issue, { kind: 'skipped' }> | undefined;
+  const toCharge = (undecided?.count || 0) + (withSkipped ? skipped?.count || 0 : 0);
+  const amount = parseFloat(price || String(data.sessionPrice || ''));
   const c = data.computed;
   const fixable = !!(total || paid);
   const balanceNow = data.recorded.total - data.recorded.paid;
   const balanceFixed = (total ? c.total : data.recorded.total) - (paid ? c.paid : data.recorded.paid);
 
+  const refreshAll = () => {
+    for (const queryKey of [['account-check', clientId], ['payment', clientId], ['client', clientId], ['clients'], ['accounting'], ['receivables'], ['dashboard'], ['account-checks']]) qc.invalidateQueries({ queryKey });
+  };
+  const chargePast = async () => {
+    if (!(amount > 0)) return toast.error('כתוב סכום לפגישה');
+    const after = c.total + toCharge * amount - c.paid;
+    if (!confirm(`לחייב ${toCharge} פגישות שעברו, ${ils(amount)} לכל פגישה (${ils(toCharge * amount)})?\n\nאחרי זה החשבון יחושב מחדש מכל הפגישות, החיובים והתשלומים, והיתרה תהיה ${ils(after)}.`)) return;
+    setCharging(true);
+    try {
+      const { data: r } = await api.post(`/payments/${clientId}/charge-past`, { amount, includeSkipped: withSkipped });
+      toast.success(`חויבו ${r.charged} פגישות. החשבון חושב מחדש.`);
+      refreshAll();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'החיוב נכשל');
+    } finally {
+      setCharging(false);
+    }
+  };
   const fix = async () => {
     if (!confirm(`לתקן את החשבון של ${data.clientName}?\n\nהיתרה תשתנה מ־${ils(balanceNow)} ל־${ils(balanceFixed)}.\nהסכומים יחושבו מחדש מהפגישות שחויבו, מהחיובים הנוספים ומהתשלומים שהתקבלו.`)) return;
     setFixing(true);
@@ -102,6 +128,38 @@ export default function AccountCheck({ clientId }: { clientId: string }) {
                 {undecided.price ? ` (אם יחויבו ב־${ils(undecided.price)}, יתווספו ${ils(undecided.price * undecided.count)})` : ''}.
                 {' '}מחליטים ברשימה "פגישות שעוד לא הוחלט עליהן" בלשונית הפגישות.
               </p>
+            </div>
+          )}
+
+          {skipped && (
+            <div>
+              <p className="font-semibold">{skipped.count === 1 ? 'פגישה אחת סומנה "ללא חיוב"' : `${skipped.count} פגישות סומנו "ללא חיוב"`}</p>
+              <p className="text-slate-600 mt-0.5">{skipped.dates.map(d).join(', ')}. הן לא פגישות היכרות, ואולי סומנו כך לפני שנקבע מחיר.</p>
+            </div>
+          )}
+
+          {(undecided || skipped) && (
+            <div className="rounded-xl bg-white border border-amber-200 p-3 space-y-2">
+              <p className="font-semibold">לחייב את כל הפגישות שעברו ולא חויבו</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-slate-600">סכום לכל פגישה:</span>
+                <span className="relative">
+                  <input type="number" min="1" inputMode="decimal" value={price} placeholder={data.sessionPrice ? String(data.sessionPrice) : 'למשל 320'}
+                    onChange={(e) => setPrice(e.target.value)} className="input py-1.5 pl-7 w-28 text-sm" />
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">₪</span>
+                </span>
+                {skipped && (
+                  <label className="flex items-center gap-1.5 text-slate-700 cursor-pointer">
+                    <input type="checkbox" checked={withSkipped} onChange={(e) => setWithSkipped(e.target.checked)} className="accent-primary-600 w-4 h-4" />
+                    גם את אלה שסומנו "ללא חיוב"
+                  </label>
+                )}
+              </div>
+              <button onClick={chargePast} disabled={charging || toCharge === 0} className="btn-primary text-sm">
+                {charging ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wrench className="w-4 h-4" />}
+                {' '}לחייב {toCharge} פגישות{amount > 0 ? ` ב־${ils(amount)} (סה״כ ${ils(toCharge * amount)})` : ''} ולחשב מחדש
+              </button>
+              <p className="text-xs text-slate-500">פגישות היכרות שסומנו "ללא חיוב" לא נכללות. אחרי החיוב החשבון כולו מחושב מחדש, כך שגם פער ישן נסגר.</p>
             </div>
           )}
 
