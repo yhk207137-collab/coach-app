@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireCoach, AuthRequest } from '../middleware/auth';
-import { checkAccount, fixAccount, accountsOff } from '../services/accountCheck';
+import { checkAccount, fixAccount, accountsOff, chargeAllPast } from '../services/accountCheck';
 
 const router = Router();
 
@@ -90,6 +90,11 @@ router.get('/:clientId/check', requireAuth, requireCoach, async (req, res) => {
   const r = await checkAccount(req.params.clientId);
   if (!r) return res.status(404).json({ error: 'הלקוח לא נמצא' });
   res.json(r);
+});
+router.post('/:clientId/charge-past', requireAuth, requireCoach, async (req, res) => {
+  const amount = parseFloat(String(req.body.amount));
+  if (!(amount > 0)) return res.status(400).json({ error: 'סכום לא תקין' });
+  res.json(await chargeAllPast(req.params.clientId, amount, !!req.body.includeSkipped));
 });
 router.post('/:clientId/fix', requireAuth, requireCoach, async (req, res) => {
   const r = await fixAccount(req.params.clientId);
