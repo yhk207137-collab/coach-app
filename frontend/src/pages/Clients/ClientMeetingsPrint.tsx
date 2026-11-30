@@ -104,7 +104,7 @@ export default function ClientMeetingsPrint({ clientName, meetings, payment, onC
                 <div className="text-xl font-bold">רשימת פגישות</div>
                 <div className="text-sm opacity-80 mt-1">{business}</div>
               </div>
-              {mkt?.settings.logoUrl && <img src={mkt.settings.logoUrl} alt="" className="h-12 object-contain bg-white rounded-lg px-2 py-1" />}
+              <img src="/brand/mark-light.png" alt="יהושע כהן" className="h-14 w-auto flex-shrink-0" />
             </div>
           </div>
 
