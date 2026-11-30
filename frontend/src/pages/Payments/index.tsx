@@ -7,6 +7,7 @@ import api from '../../services/api';
 import { Client } from '../../types';
 import { format } from 'date-fns';
 import { EditRecordModal, ReceiptStatus, RecordReceivedModal, balanceOf, useMoneyRefresh } from './received';
+import { AccountsOffList } from './AccountCheck';
 
 interface ReceivedRow {
   id: string;
@@ -57,6 +58,8 @@ export default function PaymentsPage() {
           <Plus className="w-4 h-4" /> רישום כסף שהתקבל
         </button>
       </div>
+
+      <div className="mb-6"><AccountsOffList /></div>
 
       <div className="flex flex-wrap gap-1 mb-6 bg-slate-100 p-1 rounded-xl w-fit max-w-full">
         {([
