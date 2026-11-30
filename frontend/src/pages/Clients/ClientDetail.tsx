@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight, Phone, Mail, Building2, Calendar, CheckSquare,
-  CreditCard, FolderOpen, Edit, Plus, FileText, Trash2, Pencil, FolderKanban,
+  CreditCard, FolderOpen, Edit, Plus, FileText, Trash2, Pencil, FolderKanban, Printer,
 } from 'lucide-react';
 import api from '../../services/api';
 import { Client, ClientStatus, Meeting, Task, TaskStatus } from '../../types';
@@ -20,6 +20,7 @@ import ClientProjects, { isRunning } from './ClientProjects';
 import PaymentPanel from '../Payments/PaymentPanel';
 import ClientMoney from '../Payments/ClientMoney';
 import MeetingBilling, { ChargeBadge } from './MeetingBilling';
+import ClientMeetingsPrint from './ClientMeetingsPrint';
 import { useMutation } from '@tanstack/react-query';
 
 const statusLabel: Record<ClientStatus, string> = { ACTIVE: 'פעיל', FROZEN: 'מוקפא', ENDED: 'הסתיים' };
@@ -43,6 +44,7 @@ export default function ClientDetail() {
   const [editClient, setEditClient] = useState(false);
   const [newProject, setNewProject] = useState(false);
   const [newMeeting, setNewMeeting] = useState(false);
+  const [printMeetings, setPrintMeetings] = useState(false);
   const [editMeeting, setEditMeeting] = useState<Meeting | null>(null);
   const [summaryFor, setSummaryFor] = useState<string | null>(null);
   const [newTask, setNewTask] = useState(false);
@@ -185,6 +187,13 @@ export default function ClientDetail() {
       {/* Timeline */}
       {tab === 'timeline' && (
         <div className="space-y-4">
+          {!!client.meetings?.length && (
+            <div className="flex justify-end">
+              <button onClick={() => setPrintMeetings(true)} className="btn-secondary text-xs">
+                <Printer className="w-3.5 h-3.5" /> רשימת פגישות ל־PDF
+              </button>
+            </div>
+          )}
           {!client.meetings?.length && (
             <div className="card text-center py-12 text-slate-400">
               <Calendar className="w-10 h-10 mx-auto mb-3 opacity-30" />
@@ -354,6 +363,9 @@ export default function ClientDetail() {
           onClose={() => setNewProject(false)}
           onSave={() => { invalidate(); setNewProject(false); setTab('projects'); }}
         />
+      )}
+      {printMeetings && client.meetings && (
+        <ClientMeetingsPrint clientName={client.businessName ? `${client.fullName} · ${client.businessName}` : client.fullName} meetings={client.meetings.map((m) => ({ id: m.id, date: String(m.date), type: m.type }))} onClose={() => setPrintMeetings(false)} />
       )}
       {newMeeting && <MeetingModal clientId={id!} onClose={() => setNewMeeting(false)} onSaved={() => { invalidate(); setNewMeeting(false); }} />}
       {editMeeting && <MeetingModal meeting={editMeeting} onClose={() => setEditMeeting(null)} onSaved={() => { invalidate(); setEditMeeting(null); }} />}
