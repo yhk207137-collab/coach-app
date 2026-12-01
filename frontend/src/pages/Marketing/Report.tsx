@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import { ArrowRight, Send, CheckCircle2, MailOpen, MousePointerClick, UserMinus, AlertTriangle, Clock, Loader2, Search, StopCircle, Copy, FileDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
-import { Campaign, CampaignStats, CAMPAIGN_STATUS, pct } from './shared';
+import { Campaign, CampaignStats, CAMPAIGN_STATUS, pct, resumeStopped } from './shared';
 const POS_LABEL: Record<string, string> = { top: 'כפתור עליון', mid: 'כפתור באמצע', bottom: 'כפתור תחתון' };
 
 interface Recipient {
@@ -72,12 +72,18 @@ export default function CampaignReport() {
   const hasDownloads = stats.downloaded > 0;
 
   const stop = async () => {
-    if (!confirm('לעצור את השליחה? מי שעוד לא קיבל, לא יקבל.')) return;
+    if (!confirm(campaign.status === 'SCHEDULED' ? 'לבטל את התזמון?' : 'לעצור את השליחה? מי שעוד לא קיבל לא יקבל עכשיו. אפשר להמשיך אחר כך בכפתור "המשך שליחה".')) return;
     await api.post(`/marketing/campaigns/${campaign.id}/cancel`);
     toast.success(campaign.status === 'SCHEDULED' ? 'התזמון בוטל והקמפיין חזר לטיוטה' : 'השליחה נעצרה');
     qc.invalidateQueries({ queryKey: ['campaign-report', id] });
     qc.invalidateQueries({ queryKey: ['campaigns'] });
     if (campaign.status === 'SCHEDULED') navigate(`/marketing/campaigns/${campaign.id}/edit`);
+  };
+  const resume = async () => {
+    if (await resumeStopped({ ...campaign, stats })) {
+      qc.invalidateQueries({ queryKey: ['campaign-report', id] });
+      qc.invalidateQueries({ queryKey: ['campaigns'] });
+    }
   };
   const duplicate = async () => {
     const { data: c } = await api.post('/marketing/campaigns', { duplicateOf: campaign.id });
@@ -121,6 +127,9 @@ export default function CampaignReport() {
         </div>
         <div className="flex gap-2">
           {campaign.kind === 'BROADCAST' && <button onClick={duplicate} className="btn-secondary"><Copy className="w-4 h-4" /> שכפול</button>}
+          {campaign.status === 'SENT' && (stats.stopped ?? 0) > 0 && (
+            <button onClick={resume} className="btn-primary"><Send className="w-4 h-4" /> המשך שליחה ל־{stats.stopped} שלא קיבלו</button>
+          )}
           {(campaign.status === 'SENDING' || campaign.status === 'SCHEDULED') && (
             <button onClick={stop} className="btn-danger"><StopCircle className="w-4 h-4" /> {campaign.status === 'SCHEDULED' ? 'ביטול תזמון' : 'עצירת השליחה'}</button>
           )}

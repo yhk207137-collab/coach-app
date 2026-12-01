@@ -16,7 +16,7 @@ import { shortGuideMailto, GUIDE_MAIL_SHORT } from '../services/guideMailLink';
 import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule, approveSuggestion, dismissSuggestion, noConsentCounts, askConsentFromRequesters, askConsentFromOne, noConsentPeople } from '../services/guideMail';
 import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
-  startCampaign, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
+  startCampaign, sameSubjectCampaigns, resumeCampaign, STOPPED, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
   guideAttachment,
 } from '../services/marketing';
 
@@ -512,11 +512,17 @@ router.post('/campaigns/:id/send', async (req, res) => {
     }
   }
   try {
-    const count = await startCampaign(campaign.id, scheduledAt);
+    const count = await startCampaign(campaign.id, scheduledAt, req.body.skipAlreadyGot !== false);
     res.json({ ok: true, count, scheduledAt });
   } catch (e: any) {
     res.status(400).json({ error: e.message || 'השליחה נכשלה' });
   }
+});
+
+// Before sending: did an email with the same subject already go (or is about to go) to these people?
+router.get('/campaigns/:id/duplicates', async (req, res) => {
+  const { matches, alreadyGot } = await sameSubjectCampaigns(req.params.id);
+  res.json({ matches, alreadyGot: alreadyGot.size });
 });
 
 router.post('/campaigns/:id/cancel', async (req, res) => {
@@ -526,12 +532,20 @@ router.post('/campaigns/:id/cancel', async (req, res) => {
     await prisma.campaignSend.deleteMany({ where: { campaignId: campaign.id, status: 'QUEUED' } });
     await prisma.campaign.update({ where: { id: campaign.id }, data: { status: 'DRAFT', scheduledAt: null } });
   } else if (campaign.status === 'SENDING') {
-    await prisma.campaignSend.updateMany({ where: { campaignId: campaign.id, status: 'QUEUED' }, data: { status: 'SKIPPED', error: 'השליחה נעצרה' } });
+    await prisma.campaignSend.updateMany({ where: { campaignId: campaign.id, status: 'QUEUED' }, data: { status: 'SKIPPED', error: STOPPED } });
     await prisma.campaign.update({ where: { id: campaign.id }, data: { status: 'SENT', sentAt: new Date() } });
   } else {
     return res.status(400).json({ error: 'אין מה לעצור' });
   }
   res.json({ ok: true });
+});
+
+// Continues a stopped campaign, only to those who did not get it yet.
+router.post('/campaigns/:id/resume', async (req, res) => {
+  const campaign = await prisma.campaign.findUnique({ where: { id: req.params.id } });
+  if (!campaign) return res.status(404).json({ error: 'הקמפיין לא נמצא' });
+  if (campaign.kind !== 'BROADCAST' || campaign.status !== 'SENT') return res.status(400).json({ error: 'אין שליחה עצורה להמשיך' });
+  res.json(await resumeCampaign(campaign.id));
 });
 
 router.get('/campaigns/:id/report', async (req, res) => {

@@ -1,6 +1,8 @@
 import {
   Image as ImageIcon, Type, Heading1, RectangleHorizontal, Minus, MoveVertical, Columns2, Quote, Sparkles, MailPlus,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import api from '../../services/api';
 
 export type Align = 'right' | 'center' | 'left';
 export type BlockType = 'logo' | 'heading' | 'text' | 'quote' | 'image' | 'button' | 'divider' | 'spacer' | 'imageText' | 'guideByMail';
@@ -36,6 +38,7 @@ export interface CampaignStats {
   unsubscribed: number;
   failed: number;
   pending: number;
+  stopped?: number;
 }
 
 export interface Campaign {
@@ -171,3 +174,18 @@ export const pct = (part: number, whole: number) => (whole > 0 ? Math.round((par
 export const COLOR_SWATCHES = ['#0a1e3c', '#007f91', '#5ce1e6', '#1e293b', '#475569', '#2563eb', '#059669', '#d97706', '#dc2626', '#ffffff'];
 
 export const HEADING_SIZES = { xl: 30, lg: 24, md: 20 } as const;
+
+// Continues a stopped campaign, only to those who did not get it yet. Returns false if the owner said no.
+export async function resumeStopped(c: { id: string; name: string; stats?: { stopped?: number } }) {
+  const n = c.stats?.stopped ?? 0;
+  if (!confirm(`להמשיך לשלוח את "${c.name}" ל־${n} שעוד לא קיבלו?\nמי שכבר קיבל לא יקבל שוב.`)) return false;
+  try {
+    const { data } = await api.post(`/marketing/campaigns/${c.id}/resume`);
+    if (data.queued) toast.success(`השליחה ממשיכה ל־${data.queued} נמענים${data.gotElsewhere ? ` (${data.gotElsewhere} כבר קיבלו מייל עם אותו נושא, ולא יקבלו שוב)` : ''}`);
+    else toast.success('כולם כבר קיבלו מייל עם אותו נושא. אין למי להמשיך לשלוח.');
+    return true;
+  } catch (err: any) {
+    toast.error(err.response?.data?.error || 'ההמשך נכשל');
+    return false;
+  }
+}

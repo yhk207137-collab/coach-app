@@ -187,10 +187,35 @@ export function audienceWhere(tags: string[]): Prisma.ContactWhereInput {
   return { status: 'SUBSCRIBED', ...(tags.length ? { tags: { hasSome: tags } } : {}) };
 }
 
-export async function startCampaign(campaignId: string, scheduledAt: Date | null) {
+// Other campaigns with the same subject that went out (or are about to) in the last 30 days, and who in
+// this campaign's audience already got one of them: so the same email does not reach anyone twice.
+const sameSubject = (s: string) => s.trim().replace(/\s+/g, ' ');
+export async function sameSubjectCampaigns(campaignId: string) {
   const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } });
-  const contacts = await prisma.contact.findMany({ where: audienceWhere(campaign.audienceTags), select: { id: true, email: true } });
-  if (contacts.length === 0) throw new Error('אין נמענים רשומים בקהל שנבחר');
+  const subject = sameSubject(campaign.subject);
+  if (!subject) return { matches: [], alreadyGot: new Set<string>() };
+  const since = new Date(Date.now() - 30 * 24 * 3600_000);
+  const others = (await prisma.campaign.findMany({
+    where: { id: { not: campaignId }, kind: 'BROADCAST', status: { in: ['SCHEDULED', 'SENDING', 'SENT'] }, OR: [{ sentAt: { gte: since } }, { startedAt: { gte: since } }, { scheduledAt: { gte: since } }] },
+    select: { id: true, name: true, subject: true, status: true, sentAt: true, startedAt: true, scheduledAt: true },
+  })).filter((c) => sameSubject(c.subject) === subject);
+  const audience = await prisma.contact.findMany({ where: audienceWhere(campaign.audienceTags), select: { id: true } });
+  const sends = others.length
+    ? await prisma.campaignSend.findMany({ where: { campaignId: { in: others.map((o) => o.id) }, contactId: { in: audience.map((a) => a.id) }, status: { notIn: ['FAILED', 'SKIPPED'] } }, select: { contactId: true, campaignId: true } })
+    : [];
+  const alreadyGot = new Set(sends.map((x) => x.contactId));
+  const matches = others.map((o) => ({ id: o.id, name: o.name, status: o.status, when: o.sentAt || o.startedAt || o.scheduledAt, overlap: new Set(sends.filter((x) => x.campaignId === o.id).map((x) => x.contactId)).size }));
+  return { matches, alreadyGot };
+}
+
+export async function startCampaign(campaignId: string, scheduledAt: Date | null, skipAlreadyGot = false) {
+  const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+  let contacts = await prisma.contact.findMany({ where: audienceWhere(campaign.audienceTags), select: { id: true, email: true } });
+  if (skipAlreadyGot) {
+    const { alreadyGot } = await sameSubjectCampaigns(campaignId);
+    contacts = contacts.filter((c) => !alreadyGot.has(c.id));
+  }
+  if (contacts.length === 0) throw new Error(skipAlreadyGot ? 'כל הנמענים כבר קיבלו מייל עם אותו נושא' : 'אין נמענים רשומים בקהל שנבחר');
   await prisma.$transaction([
     prisma.campaignSend.createMany({
       data: contacts.map((c) => ({ campaignId, contactId: c.id, email: c.email })),
@@ -397,6 +422,30 @@ export interface CampaignStats {
   unsubscribed: number;
   failed: number;
   pending: number;
+  stopped: number;
+}
+
+// The mark left on the emails that had not gone yet when the owner stopped a campaign.
+export const STOPPED = 'השליחה נעצרה';
+
+// Continues a stopped campaign: the emails that had not gone go out now, except to people who in the
+// meantime got an email with the same subject (another copy of this campaign, for example).
+export async function resumeCampaign(campaignId: string) {
+  const { alreadyGot } = await sameSubjectCampaigns(campaignId);
+  const stopped = await prisma.campaignSend.findMany({ where: { campaignId, status: 'SKIPPED', error: STOPPED }, select: { id: true, contactId: true } });
+  const toSend = stopped.filter((s) => !alreadyGot.has(s.contactId)).map((s) => s.id);
+  const gotElsewhere = stopped.length - toSend.length;
+  if (gotElsewhere) {
+    await prisma.campaignSend.updateMany({
+      where: { id: { in: stopped.filter((s) => alreadyGot.has(s.contactId)).map((s) => s.id) } },
+      data: { error: 'כבר קיבל מייל עם אותו נושא' },
+    });
+  }
+  if (!toSend.length) return { queued: 0, gotElsewhere };
+  await prisma.campaignSend.updateMany({ where: { id: { in: toSend } }, data: { status: 'QUEUED', error: null } });
+  await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'SENDING' } });
+  setTimeout(() => void processQueue(), 500);
+  return { queued: toSend.length, gotElsewhere };
 }
 
 export async function statsByCampaign(ids?: string[]) {
@@ -410,7 +459,8 @@ export async function statsByCampaign(ids?: string[]) {
       count("downloadedAt")::int AS downloaded,
       count("unsubscribedAt")::int AS unsubscribed,
       count(*) FILTER (WHERE status IN ('BOUNCED','FAILED'))::int AS failed,
-      count(*) FILTER (WHERE status IN ('QUEUED','SENDING'))::int AS pending
+      count(*) FILTER (WHERE status IN ('QUEUED','SENDING'))::int AS pending,
+      count(*) FILTER (WHERE status = 'SKIPPED' AND error = ${STOPPED})::int AS stopped
     FROM "CampaignSend"
     ${ids && ids.length ? Prisma.sql`WHERE "campaignId" IN (${Prisma.join(ids)})` : Prisma.empty}
     GROUP BY "campaignId"`;
@@ -422,4 +472,4 @@ export async function statsByCampaign(ids?: string[]) {
   return map;
 }
 
-export const emptyStats: CampaignStats = { recipients: 0, sent: 0, delivered: 0, opened: 0, clicked: 0, downloaded: 0, unsubscribed: 0, failed: 0, pending: 0 };
+export const emptyStats: CampaignStats = { recipients: 0, sent: 0, delivered: 0, opened: 0, clicked: 0, downloaded: 0, unsubscribed: 0, failed: 0, pending: 0, stopped: 0 };
