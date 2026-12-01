@@ -38,6 +38,14 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
   const [when, setWhen] = useState('');
   const [audienceMode, setAudienceMode] = useState<'all' | 'tags'>(meta.audienceTags.length ? 'tags' : 'all');
   const [confirming, setConfirming] = useState(false);
+  const [skipAlreadyGot, setSkipAlreadyGot] = useState(true);
+  // Did an email with the same subject already go (or is about to go) to these people?
+  const { data: dup } = useQuery<{ matches: { id: string; name: string; status: string; when: string | null; overlap: number }[]; alreadyGot: number }>({
+    queryKey: ['campaign-duplicates', campaign.id, meta.subject, meta.audienceTags.join(',')],
+    queryFn: () => api.get(`/marketing/campaigns/${campaign.id}/duplicates`).then((r) => r.data),
+    enabled: campaign.kind !== 'WELCOME',
+  });
+  const dupCount = dup?.alreadyGot ?? 0;
   const [sending, setSending] = useState(false);
 
   const { data: stats } = useQuery<{ subscribed: number; tags: { tag: string; count: number }[] }>({
@@ -50,6 +58,7 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
     queryFn: () => api.get(`/marketing/campaigns/${campaign.id}/audience`, { params: { tags: tagsKey } }).then((r) => r.data),
     enabled: !isWelcome,
   });
+  const willGet = Math.max(0, (audience?.count ?? 0) - (skipAlreadyGot ? dupCount : 0));
 
   useEffect(() => {
     if (audienceMode === 'all' && meta.audienceTags.length) onMeta({ audienceTags: [] });
@@ -90,7 +99,7 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
     try {
       await flush();
       const scheduledAt = mode === 'later' && when ? new Date(when).toISOString() : undefined;
-      const { data } = await api.post(`/marketing/campaigns/${campaign.id}/send`, { scheduledAt });
+      const { data } = await api.post(`/marketing/campaigns/${campaign.id}/send`, { scheduledAt, skipAlreadyGot });
       toast.success(scheduledAt ? `הקמפיין תוזמן ל-${data.count} נמענים` : `השליחה ל-${data.count} נמענים התחילה`);
       navigate(`/marketing/campaigns/${campaign.id}/report`);
     } catch (err: any) {
@@ -245,10 +254,30 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
             {!domain?.ready && campaign.status !== 'ACTIVE' && <p className="text-xs text-slate-400">אפשר להפעיל כבר עכשיו. המיילים יתחילו לצאת ברגע שהדומיין יחובר.</p>}
           </div>
         ) : (
-          <button type="button" disabled={blocking.length > 0 || (mode === 'later' && !when)} onClick={() => setConfirming(true)}
+          <div>
+          {!!dup?.matches.length && (
+            <div className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-900 space-y-2 mb-3">
+              <p className="font-bold flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-red-500" /> מייל עם אותו נושא כבר נשלח או מתוזמן</p>
+              {dup.matches.map((m) => (
+                <p key={m.id} className="text-red-800">
+                  "{m.name}": {m.status === 'SCHEDULED' ? 'מתוזמן' : m.status === 'SENDING' ? 'בשליחה עכשיו' : 'נשלח'}
+                  {m.when ? ` ${new Date(m.when).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
+                  {m.overlap ? ` · ${m.overlap} מהנמענים כאן כבר ברשימה שלו` : ''}
+                </p>
+              ))}
+              {dupCount > 0 && (
+                <label className="flex items-start gap-2 cursor-pointer font-medium">
+                  <input type="checkbox" checked={skipAlreadyGot} onChange={(e) => setSkipAlreadyGot(e.target.checked)} className="accent-red-600 w-4 h-4 mt-0.5" />
+                  לא לשלוח שוב ל־{dupCount} שכבר קיבלו (או יקבלו) את המייל הזה
+                </label>
+              )}
+            </div>
+          )}
+          <button type="button" disabled={blocking.length > 0 || (mode === 'later' && !when) || (!!audience && willGet === 0)} onClick={() => setConfirming(true)}
             className="btn-primary w-full justify-center py-3.5 text-base disabled:opacity-50 disabled:cursor-not-allowed">
-            {mode === 'later' ? <><CalendarClock className="w-5 h-5" /> תזמון השליחה</> : <><Send className="w-5 h-5" /> שליחה ל-{audience?.count ?? 0} נמענים</>}
+            {mode === 'later' ? <><CalendarClock className="w-5 h-5" /> תזמון השליחה</> : <><Send className="w-5 h-5" /> שליחה ל-{willGet} נמענים</>}
           </button>
+          </div>
         )}
       </div>
 
@@ -260,12 +289,15 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
               <button onClick={() => setConfirming(false)} className="modal-close"><X className="w-5 h-5" /></button>
             </div>
             <p className="text-slate-600">
-              המייל <strong>"{meta.subject}"</strong> יישלח ל-<strong>{audience?.count}</strong> נמענים
+              המייל <strong>"{meta.subject}"</strong> יישלח ל-<strong>{willGet}</strong> נמענים
               {mode === 'later' && when ? ` ב-${new Date(when).toLocaleString('he-IL')}` : ''}.
               אחרי השליחה אי אפשר לבטל.
             </p>
-            {(audience?.count ?? 0) > 90 && (
-              <p className="text-xs text-amber-700 bg-amber-50 rounded-xl p-3 mt-3">בתוכנית החינמית יוצאים עד 90 מיילים ביום. השאר יישלחו אוטומטית למחרת.</p>
+            {skipAlreadyGot && dupCount > 0 && (
+              <p className="text-xs text-red-700 bg-red-50 rounded-xl p-3 mt-3">{dupCount} שכבר קיבלו מייל עם אותו נושא לא יקבלו אותו שוב.</p>
+            )}
+            {willGet > 100 && (
+              <p className="text-xs text-amber-700 bg-amber-50 rounded-xl p-3 mt-3">אם חשבון Resend שלך בתוכנית החינמית, יוצאים עד 100 מיילים ביום, והשאר יוצאים אוטומטית למחרת. בתוכנית בתשלום הכול יוצא יחד.</p>
             )}
             <div className="modal-footer">
               <button onClick={() => setConfirming(false)} className="btn-secondary">ביטול</button>

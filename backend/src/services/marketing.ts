@@ -187,10 +187,35 @@ export function audienceWhere(tags: string[]): Prisma.ContactWhereInput {
   return { status: 'SUBSCRIBED', ...(tags.length ? { tags: { hasSome: tags } } : {}) };
 }
 
-export async function startCampaign(campaignId: string, scheduledAt: Date | null) {
+// Other campaigns with the same subject that went out (or are about to) in the last 30 days, and who in
+// this campaign's audience already got one of them: so the same email does not reach anyone twice.
+const sameSubject = (s: string) => s.trim().replace(/\s+/g, ' ');
+export async function sameSubjectCampaigns(campaignId: string) {
   const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } });
-  const contacts = await prisma.contact.findMany({ where: audienceWhere(campaign.audienceTags), select: { id: true, email: true } });
-  if (contacts.length === 0) throw new Error('אין נמענים רשומים בקהל שנבחר');
+  const subject = sameSubject(campaign.subject);
+  if (!subject) return { matches: [], alreadyGot: new Set<string>() };
+  const since = new Date(Date.now() - 30 * 24 * 3600_000);
+  const others = (await prisma.campaign.findMany({
+    where: { id: { not: campaignId }, kind: 'BROADCAST', status: { in: ['SCHEDULED', 'SENDING', 'SENT'] }, OR: [{ sentAt: { gte: since } }, { startedAt: { gte: since } }, { scheduledAt: { gte: since } }] },
+    select: { id: true, name: true, subject: true, status: true, sentAt: true, startedAt: true, scheduledAt: true },
+  })).filter((c) => sameSubject(c.subject) === subject);
+  const audience = await prisma.contact.findMany({ where: audienceWhere(campaign.audienceTags), select: { id: true } });
+  const sends = others.length
+    ? await prisma.campaignSend.findMany({ where: { campaignId: { in: others.map((o) => o.id) }, contactId: { in: audience.map((a) => a.id) }, status: { notIn: ['FAILED', 'SKIPPED'] } }, select: { contactId: true, campaignId: true } })
+    : [];
+  const alreadyGot = new Set(sends.map((x) => x.contactId));
+  const matches = others.map((o) => ({ id: o.id, name: o.name, status: o.status, when: o.sentAt || o.startedAt || o.scheduledAt, overlap: new Set(sends.filter((x) => x.campaignId === o.id).map((x) => x.contactId)).size }));
+  return { matches, alreadyGot };
+}
+
+export async function startCampaign(campaignId: string, scheduledAt: Date | null, skipAlreadyGot = false) {
+  const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+  let contacts = await prisma.contact.findMany({ where: audienceWhere(campaign.audienceTags), select: { id: true, email: true } });
+  if (skipAlreadyGot) {
+    const { alreadyGot } = await sameSubjectCampaigns(campaignId);
+    contacts = contacts.filter((c) => !alreadyGot.has(c.id));
+  }
+  if (contacts.length === 0) throw new Error(skipAlreadyGot ? 'כל הנמענים כבר קיבלו מייל עם אותו נושא' : 'אין נמענים רשומים בקהל שנבחר');
   await prisma.$transaction([
     prisma.campaignSend.createMany({
       data: contacts.map((c) => ({ campaignId, contactId: c.id, email: c.email })),

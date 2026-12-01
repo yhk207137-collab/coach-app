@@ -16,7 +16,7 @@ import { shortGuideMailto, GUIDE_MAIL_SHORT } from '../services/guideMailLink';
 import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule, approveSuggestion, dismissSuggestion, noConsentCounts, askConsentFromRequesters, askConsentFromOne, noConsentPeople } from '../services/guideMail';
 import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
-  startCampaign, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
+  startCampaign, sameSubjectCampaigns, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
   guideAttachment,
 } from '../services/marketing';
 
@@ -512,11 +512,17 @@ router.post('/campaigns/:id/send', async (req, res) => {
     }
   }
   try {
-    const count = await startCampaign(campaign.id, scheduledAt);
+    const count = await startCampaign(campaign.id, scheduledAt, req.body.skipAlreadyGot !== false);
     res.json({ ok: true, count, scheduledAt });
   } catch (e: any) {
     res.status(400).json({ error: e.message || 'השליחה נכשלה' });
   }
+});
+
+// Before sending: did an email with the same subject already go (or is about to go) to these people?
+router.get('/campaigns/:id/duplicates', async (req, res) => {
+  const { matches, alreadyGot } = await sameSubjectCampaigns(req.params.id);
+  res.json({ matches, alreadyGot: alreadyGot.size });
 });
 
 router.post('/campaigns/:id/cancel', async (req, res) => {
