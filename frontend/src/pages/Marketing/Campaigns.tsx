@@ -9,7 +9,7 @@ import {
   Sparkles, Newspaper, Megaphone, PenLine, FileText, Zap, BookUser, Activity,
 } from 'lucide-react';
 import api from '../../services/api';
-import { Campaign, CAMPAIGN_STATUS, DomainStatus, MarketingSettings, pct } from './shared';
+import { Campaign, CAMPAIGN_STATUS, DomainStatus, MarketingSettings, pct, resumeStopped } from './shared';
 import SettingsModal, { DomainBanner } from './SettingsModal';
 
 const STARTER_ICONS: Record<string, any> = { newsletter: Newspaper, announcement: Megaphone, personal: PenLine, blank: FileText };
@@ -113,8 +113,14 @@ function OutgoingPanel({ campaigns, onChanged }: { campaigns: Campaign[]; onChan
   const dayAgo = Date.now() - 24 * 3600_000;
   const scheduled = campaigns.filter((c) => c.status === 'SCHEDULED').sort((a, b) => +new Date(a.scheduledAt || 0) - +new Date(b.scheduledAt || 0));
   const sending = campaigns.filter((c) => c.status === 'SENDING');
-  const sentToday = campaigns.filter((c) => c.status === 'SENT' && c.sentAt && +new Date(c.sentAt) > dayAgo);
-  if (!scheduled.length && !sending.length && !sentToday.length) return null;
+  const stopped = campaigns.filter((c) => c.status === 'SENT' && (c.stats?.stopped ?? 0) > 0 && c.sentAt && +new Date(c.sentAt) > Date.now() - 30 * 24 * 3600_000);
+  const sentToday = campaigns.filter((c) => c.status === 'SENT' && !stopped.includes(c) && c.sentAt && +new Date(c.sentAt) > dayAgo);
+  if (!scheduled.length && !sending.length && !sentToday.length && !stopped.length) return null;
+  const resume = async (c: Campaign) => {
+    setBusy(c.id);
+    if (await resumeStopped(c)) onChanged();
+    setBusy(null);
+  };
   const when = (d: string) => new Date(d).toLocaleString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
   const cancel = async (c: Campaign) => {
     if (!confirm(`לבטל את התזמון של "${c.name}"? הוא יחזור לטיוטה ולא יישלח.`)) return;
@@ -151,6 +157,20 @@ function OutgoingPanel({ campaigns, onChanged }: { campaigns: Campaign[]; onChan
           <div key={c.id} className="px-5 py-3">
             <p className="text-sm font-semibold text-slate-900">📤 בשליחה עכשיו: נשלחו {c.stats?.sent ?? 0} מתוך {c.stats?.recipients ?? 0}</p>
             <p className="text-xs text-slate-500 truncate">"{c.subject}" · {c.name}{c.stats?.pending ? ` · עוד ${c.stats.pending} בתור` : ''}</p>
+          </div>
+        ))}
+        {stopped.map((c) => (
+          <div key={c.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center gap-2 bg-amber-50/60">
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-slate-900">⏸ נעצר: נשלח ל־{c.stats?.sent ?? 0}, עוד {c.stats?.stopped ?? 0} לא קיבלו</p>
+              <p className="text-xs text-slate-500 truncate">"{c.subject}" · {c.name}</p>
+            </div>
+            <div className="flex gap-2 flex-shrink-0">
+              <Link to={`/marketing/campaigns/${c.id}/report`} className="btn-secondary text-xs">פתיחה</Link>
+              <button onClick={() => resume(c)} disabled={busy === c.id} className="btn-primary text-xs">
+                {busy === c.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} המשך שליחה למי שלא קיבל
+              </button>
+            </div>
           </div>
         ))}
         {sentToday.map((c) => (

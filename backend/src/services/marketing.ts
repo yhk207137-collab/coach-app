@@ -422,6 +422,30 @@ export interface CampaignStats {
   unsubscribed: number;
   failed: number;
   pending: number;
+  stopped: number;
+}
+
+// The mark left on the emails that had not gone yet when the owner stopped a campaign.
+export const STOPPED = 'השליחה נעצרה';
+
+// Continues a stopped campaign: the emails that had not gone go out now, except to people who in the
+// meantime got an email with the same subject (another copy of this campaign, for example).
+export async function resumeCampaign(campaignId: string) {
+  const { alreadyGot } = await sameSubjectCampaigns(campaignId);
+  const stopped = await prisma.campaignSend.findMany({ where: { campaignId, status: 'SKIPPED', error: STOPPED }, select: { id: true, contactId: true } });
+  const toSend = stopped.filter((s) => !alreadyGot.has(s.contactId)).map((s) => s.id);
+  const gotElsewhere = stopped.length - toSend.length;
+  if (gotElsewhere) {
+    await prisma.campaignSend.updateMany({
+      where: { id: { in: stopped.filter((s) => alreadyGot.has(s.contactId)).map((s) => s.id) } },
+      data: { error: 'כבר קיבל מייל עם אותו נושא' },
+    });
+  }
+  if (!toSend.length) return { queued: 0, gotElsewhere };
+  await prisma.campaignSend.updateMany({ where: { id: { in: toSend } }, data: { status: 'QUEUED', error: null } });
+  await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'SENDING' } });
+  setTimeout(() => void processQueue(), 500);
+  return { queued: toSend.length, gotElsewhere };
 }
 
 export async function statsByCampaign(ids?: string[]) {
@@ -435,7 +459,8 @@ export async function statsByCampaign(ids?: string[]) {
       count("downloadedAt")::int AS downloaded,
       count("unsubscribedAt")::int AS unsubscribed,
       count(*) FILTER (WHERE status IN ('BOUNCED','FAILED'))::int AS failed,
-      count(*) FILTER (WHERE status IN ('QUEUED','SENDING'))::int AS pending
+      count(*) FILTER (WHERE status IN ('QUEUED','SENDING'))::int AS pending,
+      count(*) FILTER (WHERE status = 'SKIPPED' AND error = ${STOPPED})::int AS stopped
     FROM "CampaignSend"
     ${ids && ids.length ? Prisma.sql`WHERE "campaignId" IN (${Prisma.join(ids)})` : Prisma.empty}
     GROUP BY "campaignId"`;
@@ -447,4 +472,4 @@ export async function statsByCampaign(ids?: string[]) {
   return map;
 }
 
-export const emptyStats: CampaignStats = { recipients: 0, sent: 0, delivered: 0, opened: 0, clicked: 0, downloaded: 0, unsubscribed: 0, failed: 0, pending: 0 };
+export const emptyStats: CampaignStats = { recipients: 0, sent: 0, delivered: 0, opened: 0, clicked: 0, downloaded: 0, unsubscribed: 0, failed: 0, pending: 0, stopped: 0 };
