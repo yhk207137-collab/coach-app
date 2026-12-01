@@ -467,6 +467,7 @@ model CampaignSend {
   error          String?
   sentAt         DateTime?
   deliveredAt    DateTime?
+  statusCheckedAt DateTime?
   openedAt       DateTime?
   clickedAt      DateTime?
   downloadedAt   DateTime?

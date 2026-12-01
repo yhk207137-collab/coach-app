@@ -39,6 +39,7 @@ export interface CampaignStats {
   failed: number;
   pending: number;
   stopped?: number;
+  unconfirmed?: number;
 }
 
 export interface Campaign {
