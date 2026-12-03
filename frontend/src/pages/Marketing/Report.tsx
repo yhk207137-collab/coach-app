@@ -92,7 +92,7 @@ export default function CampaignReport() {
 
   const kpis = [
     { label: 'נשלחו', value: stats.sent, sub: `מתוך ${stats.recipients}`, icon: Send, color: 'bg-blue-100 text-blue-600' },
-    { label: 'התקבלו', value: stats.delivered, sub: `${pct(stats.delivered, stats.sent)}%`, icon: CheckCircle2, color: 'bg-sky-100 text-sky-600' },
+    { label: 'התקבלו', value: stats.delivered, sub: stats.unconfirmed ? `עוד ${stats.unconfirmed} בבדיקה` : `${pct(stats.delivered, stats.sent)}%`, icon: CheckCircle2, color: 'bg-sky-100 text-sky-600' },
     { label: 'פתחו', value: stats.opened, sub: `${pct(stats.opened, stats.sent)}%`, icon: MailOpen, color: 'bg-emerald-100 text-emerald-600' },
     { label: 'לחצו על קישור', value: stats.clicked, sub: `${pct(stats.clicked, stats.sent)}%`, icon: MousePointerClick, color: 'bg-amber-100 text-amber-600' },
     ...(hasDownloads ? [{ label: 'הורידו את המדריך', value: stats.downloaded, sub: `${pct(stats.downloaded, stats.sent)}%`, icon: FileDown, color: 'bg-primary-100 text-primary-700' }] : []),
@@ -163,6 +163,11 @@ export default function CampaignReport() {
           </div>
         ))}
       </div>
+      {(stats.unconfirmed ?? 0) > 0 && (
+        <p className="text-xs text-slate-500 -mt-3">
+          "התקבלו" הוא מי שספק המיילים כבר אישר שהמייל הגיע לתיבה שלו. האישור נבדק כמה דקות אחרי השליחה, אז המספר עולה בהדרגה. {stats.unconfirmed} מיילים נשלחו ועדיין לא אושרו. מייל שלא הגיע יופיע תחת "נכשלו".
+        </p>
+      )}
 
       {data.links.length > 0 && (
         <div className="card p-0 overflow-hidden">

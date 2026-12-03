@@ -5,6 +5,7 @@ import { google } from 'googleapis';
 import { ConsultBooking, ConsultStatus } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { sendEmail } from '../lib/email';
+import { getBaseUrl } from './marketing';
 import { getAuthorizedClient } from './calendar';
 import { dayKey, isQuietTime, getAlertSettings, ownerEmailFrame, ownerEmailSection, ownerAppUrl, OWNER_SENDER_NAME, whatsappLink } from './alerts';
 // Israeli phone numbers compared by digits only (050-1234567 = +972501234567).
@@ -334,7 +335,8 @@ export const manageUrl = (b: Pick<ConsultBooking, 'token'>, s: ConsultSettings) 
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 // bodyHtml is already escaped (fillText(..., true)). button: a big call to action under the text.
-function emailHtml(bodyHtml: string, b: ConsultBooking, s: ConsultSettings, button?: { href: string; label: string }) {
+// pixel: the address of a tiny image that tells the system when the email was opened.
+function emailHtml(bodyHtml: string, b: ConsultBooking, s: ConsultSettings, button?: { href: string; label: string }, pixel?: string) {
   const paras = bodyHtml.split(/\n{2,}/).map((p) => `<p style="margin:0 0 16px;font-size:16px;line-height:1.7;color:#1e293b;">${p.replace(/\n/g, '<br>')}</p>`).join('')
     + (button ? `<p style="margin:8px 0 18px;"><a href="${esc(button.href)}" style="display:inline-block;background:#0A1E3C;color:#ffffff;text-decoration:none;font-weight:bold;font-size:17px;padding:14px 30px;border-radius:12px;">${esc(button.label)}</a></p>` : '');
   return `<!doctype html><html lang="he" dir="rtl"><body style="margin:0;padding:0;background:#f4f1ea;">
@@ -344,7 +346,7 @@ function emailHtml(bodyHtml: string, b: ConsultBooking, s: ConsultSettings, butt
 <tr><td style="padding:28px 28px 12px;text-align:right;">${paras}</td></tr>
 <tr><td style="padding:0 28px 26px;text-align:right;font-size:13px;color:#64748b;line-height:1.6;border-top:1px solid #eef2f7;padding-top:16px;">
 הפגישה שלך: ${esc(dayName(b.start))}, ${esc(dateLabel(b.start))} בשעה ${esc(hhmm(b.start))}, ${b.duration} דקות.${b.meetLink ? ` <a href="${esc(b.meetLink)}" style="color:#007f91;">הקישור לפגישה</a>.` : ''}<br>
-צריך להזיז או לבטל? <a href="${esc(manageUrl(b, s))}" style="color:#007f91;">לחצו כאן</a>.</td></tr>
+צריך להזיז או לבטל? <a href="${esc(manageUrl(b, s))}" style="color:#007f91;">לחצו כאן</a>.${pixel ? `<img src="${esc(pixel)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;">` : ''}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
@@ -453,6 +455,33 @@ export const plan = (b: Pick<ConsultBooking, 'start' | 'createdAt' | 'reschedule
   final: beforeRest(new Date(b.start.getTime() - 2 * HOUR)),
 });
 
+export const STEP_OF = { warmSentAt: 'warm', confirmSentAt: 'confirm', finalSentAt: 'final' } as const;
+export const STEP_LABEL: Record<string, string> = { warm: 'מייל החימום', confirm: 'מייל בקשת אישור ההגעה', final: 'מייל התזכורת' };
+
+// An email was opened: kept the first time, and written on the lead's card.
+export async function markOpened(id: string, step: string, now = new Date()) {
+  const field = step === 'warm' ? 'warmOpenedAt' : step === 'confirm' ? 'confirmOpenedAt' : step === 'final' ? 'finalOpenedAt' : null;
+  if (!field) return;
+  const { count } = await prisma.consultBooking.updateMany({ where: { id, [field]: null }, data: { [field]: now } });
+  if (!count) return;
+  const b = await prisma.consultBooking.findUnique({ where: { id } });
+  if (b) await logToCard(b, `פתח/ה את ${STEP_LABEL[step]}`, `נפתח ב${dayName(now)} ${dateLabel(now)} בשעה ${hhmm(now)}.`);
+}
+
+// They opened the page to move or cancel the meeting (from the link in an email).
+export async function markManageViewed(b: ConsultBooking, now = new Date()) {
+  const { count } = await prisma.consultBooking.updateMany({ where: { id: b.id, manageViewedAt: null }, data: { manageViewedAt: now } });
+  if (count) await logToCard(b, 'נכנס/ה לדף שינוי המועד', `ב${dayName(now)} ${dateLabel(now)} בשעה ${hhmm(now)}.`);
+}
+
+// What the owner needs to know about someone who did not confirm: did they see the emails at all?
+export function seenSummary(b: Pick<ConsultBooking, 'warmOpenedAt' | 'confirmOpenedAt' | 'finalOpenedAt' | 'manageViewedAt'>) {
+  if (b.manageViewedAt) return 'פתח/ה את המייל ונכנס/ה לדף שינוי המועד, ולא אישר/ה';
+  if (b.confirmOpenedAt) return `פתח/ה את מייל בקשת האישור (${hhmm(b.confirmOpenedAt)}) ולא לחץ/ה על אישור`;
+  if (b.warmOpenedAt || b.finalOpenedAt) return 'פתח/ה מייל קודם, אבל את מייל בקשת האישור לא פתח/ה';
+  return 'לא נראה שפתח/ה את המיילים (ייתכן שלא ראה/תה אותם)';
+}
+
 // Every reminder goes by email (no text messages).
 async function sendEmailStep(b: ConsultBooking, field: 'warmSentAt' | 'confirmSentAt' | 'finalSentAt', label: string, subjectT: string, bodyT: string, s: ConsultSettings, now: Date, button?: { href: string; label: string }) {
   // Claim the step first so two ticks never send it twice.
@@ -461,7 +490,8 @@ async function sendEmailStep(b: ConsultBooking, field: 'warmSentAt' | 'confirmSe
   const subject = fillText(subjectT, b, s, now);
   const body = fillText(bodyT, b, s, now);
   try {
-    await sendEmail(b.email, subject, emailHtml(fillText(bodyT, b, s, now, true), b, s, button), [], { fromName: 'יהושע כהן', logAs: 'פגישת הקפצה', logGroup: `consult:${field}`, idempotencyKey: `consult-${field}-${b.id}-${b.start.getTime()}` });
+    const pixel = `${await getBaseUrl()}/api/t/cb/${b.id}/${STEP_OF[field]}.gif`;
+    await sendEmail(b.email, subject, emailHtml(fillText(bodyT, b, s, now, true), b, s, button, pixel), [], { fromName: 'יהושע כהן', logAs: 'פגישת הקפצה', logGroup: `consult:${field}`, idempotencyKey: `consult-${field}-${b.id}-${b.start.getTime()}` });
     await logToCard(b, `${label} נשלח`, `אל ${b.email}\nנושא: ${subject}\n\n${body}`);
   } catch (e: any) {
     // Not sent: free the step so the next tick tries again.
@@ -480,7 +510,14 @@ export async function runSequence(b: ConsultBooking, now = new Date()) {
 
   // ① 50 hours before: the warm-up email (at once if booked later than that).
   if (!b.warmSentAt && !lastMinute && now >= p.warm && !quiet) {
-    await sendEmailStep(b, 'warmSentAt', 'מייל חימום', s.warmSubject, s.warmBody, s, now);
+    // Booked again after canceling (or a second meeting): the warm-up is not sent twice, only the reminders.
+    const earlier = await prisma.consultBooking.findFirst({ where: { leadId: b.leadId, id: { not: b.id }, warmSentAt: { not: null } }, orderBy: { warmSentAt: 'desc' } });
+    if (earlier) {
+      const { count } = await prisma.consultBooking.updateMany({ where: { id: b.id, warmSentAt: null }, data: { warmSentAt: earlier.warmSentAt } });
+      if (count) await logToCard(b, 'מייל חימום לא נשלח שוב', `כבר נשלח בפגישה הקודמת (${dateLabel(earlier.warmSentAt!)}). יישלחו רק התזכורות.`);
+    } else {
+      await sendEmailStep(b, 'warmSentAt', 'מייל חימום', s.warmSubject, s.warmBody, s, now);
+    }
   }
 
   // ② 24 hours before: an email asking to confirm, with a button. Not sent if the meeting is already under 4 hours away.
@@ -494,7 +531,7 @@ export async function runSequence(b: ConsultBooking, now = new Date()) {
     const { count } = await prisma.consultBooking.updateMany({ where: { id: b.id, status: 'BOOKED', noReplyAt: null }, data: { status: 'NOT_CONFIRMED', noReplyAt: now } });
     if (count) {
       await logToCard(fresh, 'לא אישר הגעה', 'לא התקבלה תשובה עד 4 שעות לפני הפגישה. הסטטוס עודכן ל"לא אישר".');
-      await tellOwner(`לא אישר הגעה: ${fresh.org}`, `${fresh.name} לא השיב/ה לבקשת האישור. כדאי להתקשר.`, ownerRows(fresh), '/consults').catch(() => {});
+      await tellOwner(`לא אישר הגעה: ${fresh.org}`, `${fresh.name} לא השיב/ה לבקשת האישור: ${seenSummary(fresh)}. כדאי להתקשר.`, ownerRows(fresh), '/consults').catch(() => {});
     }
   }
 
@@ -561,8 +598,45 @@ export async function consultAlerts(now = new Date()) {
   for (const b of fresh) out.push({ key: `consult-new:${b.id}`, severity: 'info', title: `נקבעה פגישת הקפצה · ${b.org}`, detail: `${b.name}, ${dayName(b.start)} ${dateLabel(b.start)} ב-${hhmm(b.start)} · ${b.phone}` });
   const upcoming = await prisma.consultBooking.findMany({ where: { status: 'NOT_CONFIRMED', start: { gt: now } } });
   for (const b of upcoming) {
-    if (b.status === 'NOT_CONFIRMED') out.push({ key: `consult-noreply:${b.id}:${b.start.getTime()}`, severity: 'critical', title: `לא אישר הגעה · ${b.org}`, detail: `${b.name}, ${dayName(b.start)} ${hhmm(b.start)} · ${b.phone}`, whatsapp: whatsappLink(b.phone, `שלום ${b.name.split(/\s+/)[0]}, רק מוודא שאנחנו נפגשים ${relativeDay(b.start, now)} ב-${hhmm(b.start)}. מגיעים?`) });
+    if (b.status === 'NOT_CONFIRMED') out.push({ key: `consult-noreply:${b.id}:${b.start.getTime()}`, severity: 'critical', title: `לא אישר הגעה · ${b.org}`, detail: `${b.name}, ${dayName(b.start)} ${hhmm(b.start)} · ${b.phone} · ${seenSummary(b)}`, whatsapp: whatsappLink(b.phone, `שלום ${b.name.split(/\s+/)[0]}, רק מוודא שאנחנו נפגשים ${relativeDay(b.start, now)} ב-${hhmm(b.start)}. מגיעים?`) });
   }
   return out;
 }
 
+
+// A sample of the three emails, sent to the owner, with made-up details (texts as given, or as saved).
+export async function sendPreviewEmails(to: string, texts: Partial<ConsultSettings> = {}, now = new Date()) {
+  const saved = await getConsultSettings();
+  const s: ConsultSettings = { ...saved };
+  for (const k of ['warmSubject', 'warmBody', 'confirmSubject', 'confirmText', 'finalSubject', 'finalText'] as const) {
+    if (typeof texts[k] === 'string' && texts[k]!.trim()) s[k] = clean(texts[k], 10000);
+  }
+  // A weekday two or more days ahead, at 10:00 Israel time.
+  let start = new Date(now.getTime() + 2 * DAY);
+  for (let i = 0; i < 7; i++) {
+    const day = new Date(now.getTime() + (2 + i) * DAY);
+    const key = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(day);
+    const weekday = new Date(`${key}T12:00:00Z`).getUTCDay();
+    if (weekday <= 4) {
+      start = new Date(`${key}T08:00:00Z`);
+      if (hhmm(start) !== '10:00') start = new Date(start.getTime() - HOUR);
+      break;
+    }
+  }
+  const sample = {
+    id: 'preview', leadId: '', name: 'ישראל ישראלי', phone: '050-0000000', email: to, org: 'עמותת דוגמה', role: 'מנהל', about: null,
+    start, duration: s.duration, status: 'BOOKED', token: 'preview', googleEventId: null, meetLink: s.meetingLink || 'https://meet.google.com/', source: null, visitorId: null,
+    warmSentAt: null, confirmSentAt: null, finalSentAt: null, noReplyAt: null, confirmedAt: null, canceledAt: null, rescheduledAt: null,
+    warmOpenedAt: null, confirmOpenedAt: null, finalOpenedAt: null, manageViewedAt: null, createdAt: now, updatedAt: now,
+  } as ConsultBooking;
+  // Each email as it reads on the day it goes out ({מתי} = "מחר" for the confirmation, "היום" for the reminder).
+  const steps: [string, string, string, Date, { href: string; label: string } | undefined][] = [
+    ['① מייל חימום', s.warmSubject, s.warmBody, new Date(start.getTime() - 50 * HOUR), undefined],
+    ['② בקשת אישור הגעה', s.confirmSubject, s.confirmText, new Date(start.getTime() - 24 * HOUR), { href: confirmUrl(sample, s), label: 'מגיע/ה, מאשר/ת' }],
+    ['③ תזכורת שעתיים לפני', s.finalSubject, s.finalText, new Date(start.getTime() - 2 * HOUR), sample.meetLink ? { href: sample.meetLink, label: 'לכניסה לפגישה' } : undefined],
+  ];
+  for (const [label, subjectT, bodyT, at, button] of steps) {
+    await sendEmail(to, `[דוגמה · ${label}] ${fillText(subjectT, sample, s, at)}`, emailHtml(fillText(bodyT, sample, s, at, true), sample, s, button), [], { fromName: 'יהושע כהן', logAs: 'דוגמה של מייל פגישת הקפצה' });
+  }
+  return steps.length;
+}

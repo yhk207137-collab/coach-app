@@ -467,6 +467,7 @@ model CampaignSend {
   error          String?
   sentAt         DateTime?
   deliveredAt    DateTime?
+  statusCheckedAt DateTime?
   openedAt       DateTime?
   clickedAt      DateTime?
   downloadedAt   DateTime?
@@ -626,6 +627,11 @@ model ConsultBooking {
   confirmedAt   DateTime?
   canceledAt    DateTime?
   rescheduledAt DateTime?
+  // When they first opened each email (an image in the email loads), and opened the page to move or cancel
+  warmOpenedAt    DateTime?
+  confirmOpenedAt DateTime?
+  finalOpenedAt   DateTime?
+  manageViewedAt  DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 

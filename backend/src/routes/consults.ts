@@ -1,7 +1,8 @@
 import { asyncRouter } from '../lib/asyncRouter';
 import { requireAuth, requireCoach } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { cancelConsult, ConsultError, DEFAULT_CONSULT_SETTINGS, getConsultSettings, logToCard, placesLeft, plan, saveConsultSettings, setClosedDay } from '../services/consult';
+import { cancelConsult, ConsultError, DEFAULT_CONSULT_SETTINGS, getConsultSettings, logToCard, placesLeft, plan, saveConsultSettings, seenSummary, sendPreviewEmails, setClosedDay } from '../services/consult';
+import { getAlertSettings } from '../services/alerts';
 import { isCalendarConnected } from '../services/calendar';
 
 const router = asyncRouter();
@@ -19,6 +20,9 @@ router.get('/', async (_req, res) => {
     bookings: bookings.map(({ lead, ...b }) => ({
       ...b,
       plan: plan(b),
+      seen: seenSummary(b),
+      // The warm-up was not sent for this meeting: it went out for an earlier one.
+      warmFromEarlier: !!b.warmSentAt && bookings.some((o) => o.id !== b.id && o.leadId === b.leadId && o.warmSentAt?.getTime() === b.warmSentAt!.getTime() && o.createdAt < b.createdAt),
       // This booking's own log: from a moment before it was made
       log: lead.activities.filter((a) => a.createdAt.getTime() >= b.createdAt.getTime() - 1000),
     })),
@@ -71,6 +75,18 @@ router.get('/visits', async (req, res) => {
 
 router.get('/settings', async (_req, res) => {
   res.json({ settings: await getConsultSettings(), defaults: DEFAULT_CONSULT_SETTINGS });
+});
+
+// Sends the owner a sample of the three emails (the texts on the screen, even before saving).
+router.post('/preview-emails', async (req, res) => {
+  const to = (await getAlertSettings()).email;
+  if (!to) return res.status(400).json({ error: 'אין כתובת מייל להתראות. אפשר להגדיר אותה במסך ההתראות.' });
+  try {
+    const count = await sendPreviewEmails(to, req.body || {});
+    res.json({ ok: true, count, to });
+  } catch (e: any) {
+    res.status(502).json({ error: `השליחה נכשלה: ${e?.message || e}` });
+  }
 });
 
 router.put('/settings', async (req, res) => {

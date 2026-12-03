@@ -328,14 +328,28 @@ export async function processQueue() {
 }
 
 // Resend knows whether an email was delivered or bounced; poll recent sends for that.
+// Asks Resend what became of each email sent in the last 3 days that is not yet known to have arrived.
+// The ones checked longest ago come first, so an email that stays "sent" for a while (a slow mail server)
+// does not hold back the rest; one that was just sent waits a minute, since Resend has nothing yet.
+let refreshing = false;
 export async function refreshDeliveryStatuses() {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    await refreshOnce();
+  } finally {
+    refreshing = false;
+  }
+}
+async function refreshOnce() {
   const sends = await prisma.campaignSend.findMany({
-    where: { status: 'SENT', resendId: { not: null }, sentAt: { gte: new Date(Date.now() - 3 * 24 * 3600_000) } },
-    orderBy: { sentAt: 'asc' },
-    take: 30,
+    where: { status: 'SENT', resendId: { not: null }, sentAt: { gte: new Date(Date.now() - 3 * 24 * 3600_000), lte: new Date(Date.now() - 60_000) } },
+    orderBy: [{ statusCheckedAt: { sort: 'asc', nulls: 'first' } }, { sentAt: 'asc' }],
+    take: 200,
   });
   for (const s of sends) {
     try {
+      await prisma.campaignSend.update({ where: { id: s.id }, data: { statusCheckedAt: new Date() } });
       const { lastEvent } = await getResendDeliveryStatus(s.resendId!);
       if (['delivered', 'opened', 'clicked'].includes(lastEvent)) {
         await prisma.campaignSend.update({ where: { id: s.id }, data: { status: 'DELIVERED', deliveredAt: s.deliveredAt ?? new Date() } });
@@ -346,7 +360,10 @@ export async function refreshDeliveryStatuses() {
         await prisma.campaignSend.update({ where: { id: s.id }, data: { status: 'DELIVERED', unsubscribedAt: new Date() } });
         await prisma.contact.update({ where: { id: s.contactId }, data: { status: 'COMPLAINED', unsubscribedAt: new Date() } });
       }
-    } catch { /* try again next round */ }
+    } catch (err: any) {
+      // Too many questions at once: stop here and go on next round.
+      if (err instanceof EmailError && err.status === 429) break;
+    }
     await sleep(600);
   }
 }
@@ -379,7 +396,7 @@ export function startMarketingWorker() {
   void adoptBrandColor().catch((e) => console.error('[MARKETING] brand color update:', e?.message || e));
   void adoptAdOptIn().catch((e) => console.error('[MARKETING] ad opt-in update:', e?.message || e));
   setInterval(() => void processQueue(), 60_000);
-  setInterval(() => void refreshDeliveryStatuses().catch((e) => console.error('[MARKETING] status refresh:', e?.message || e)), 10 * 60_000);
+  setInterval(() => void refreshDeliveryStatuses().catch((e) => console.error('[MARKETING] status refresh:', e?.message || e)), 3 * 60_000);
   setTimeout(() => void processQueue(), 15_000);
 }
 
@@ -423,6 +440,7 @@ export interface CampaignStats {
   failed: number;
   pending: number;
   stopped: number;
+  unconfirmed: number;
 }
 
 // The mark left on the emails that had not gone yet when the owner stopped a campaign.
@@ -460,7 +478,8 @@ export async function statsByCampaign(ids?: string[]) {
       count("unsubscribedAt")::int AS unsubscribed,
       count(*) FILTER (WHERE status IN ('BOUNCED','FAILED'))::int AS failed,
       count(*) FILTER (WHERE status IN ('QUEUED','SENDING'))::int AS pending,
-      count(*) FILTER (WHERE status = 'SKIPPED' AND error = ${STOPPED})::int AS stopped
+      count(*) FILTER (WHERE status = 'SKIPPED' AND error = ${STOPPED})::int AS stopped,
+      count(*) FILTER (WHERE status = 'SENT')::int AS unconfirmed
     FROM "CampaignSend"
     ${ids && ids.length ? Prisma.sql`WHERE "campaignId" IN (${Prisma.join(ids)})` : Prisma.empty}
     GROUP BY "campaignId"`;
@@ -472,4 +491,4 @@ export async function statsByCampaign(ids?: string[]) {
   return map;
 }
 
-export const emptyStats: CampaignStats = { recipients: 0, sent: 0, delivered: 0, opened: 0, clicked: 0, downloaded: 0, unsubscribed: 0, failed: 0, pending: 0, stopped: 0 };
+export const emptyStats: CampaignStats = { recipients: 0, sent: 0, delivered: 0, opened: 0, clicked: 0, downloaded: 0, unsubscribed: 0, failed: 0, pending: 0, stopped: 0, unconfirmed: 0 };
