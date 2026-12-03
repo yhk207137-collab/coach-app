@@ -4,6 +4,7 @@ import { normalizeEmail } from './marketing';
 import { enqueueWelcome, verifyClick, getMarketingSettings, isGuideUrl } from '../services/marketing';
 import { safeUrl } from '../services/emailRender';
 import { isWidgetToken, widgetNumbers, widgetHtml } from '../services/liveWidget';
+import { markOpened } from '../services/consult';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 const str = (v: unknown, max: number) => {
@@ -188,6 +189,12 @@ trackingRouter.get('/v.gif', async (req, res) => {
   await prisma.pageVisit.create({
     data: { visitorId: vid, contactId, page, source: str(req.query.s, 60), referrer: str(req.query.r, 120) },
   });
+});
+
+// Consult meeting emails: /cb/<booking id>/<warm|confirm|final>.gif
+trackingRouter.get('/cb/:id/:file', async (req, res) => {
+  sendPixel(res);
+  await markOpened(req.params.id, req.params.file.replace(/\.gif$/, '')).catch(() => {});
 });
 
 trackingRouter.get('/o/:file', async (req, res) => {
