@@ -28,6 +28,9 @@ interface Props {
   emptyImages: number;
 }
 
+// The value a datetime-local field expects, in the phone's own time (not UTC).
+const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
 export default function SendStep({ campaign, meta, onMeta, flush, settings, domain, missingLinks, emptyImages }: Props) {
   const navigate = useNavigate();
   const { user } = useAuthStore();
@@ -124,7 +127,7 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
   const insertName = () => onMeta({ subject: `{{שם}}, ${meta.subject}`.trim() });
 
   return (
-    <div className="max-w-5xl mx-auto p-6 grid lg:grid-cols-[1fr_340px] gap-6">
+    <div className="max-w-5xl mx-auto p-3 sm:p-6 grid lg:grid-cols-[1fr_340px] gap-4 sm:gap-6">
       <div className="space-y-5">
         <div className="card space-y-4">
           <h3 className="font-semibold text-slate-900">נושא ושולח</h3>
@@ -206,7 +209,11 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
               <label className="flex items-center gap-2 text-sm"><input type="radio" checked={mode === 'later'} onChange={() => setMode('later')} className="accent-primary-600" /> בתזמון</label>
             </div>
             {mode === 'later' && (
-              <input type="datetime-local" className="input max-w-xs" value={when} onChange={(e) => setWhen(e.target.value)} min={new Date(Date.now() + 5 * 60_000).toISOString().slice(0, 16)} />
+              <>
+                <input type="datetime-local" className="input max-w-xs" value={when} onChange={(e) => setWhen(e.target.value)} min={localInput(new Date(Date.now() + 5 * 60_000))} />
+                {when && new Date(when).getTime() < Date.now() + 2 * 60_000 && <p className="text-xs text-red-600">המועד שבחרת כבר עבר או קרוב מדי. בחרו מועד לפחות כמה דקות מעכשיו.</p>}
+                {when && new Date(when).getTime() >= Date.now() + 2 * 60_000 && <p className="text-xs text-slate-500">יישלח {new Date(when).toLocaleString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>}
+              </>
             )}
           </div>
         )}
@@ -273,7 +280,7 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
               )}
             </div>
           )}
-          <button type="button" disabled={blocking.length > 0 || (mode === 'later' && !when) || (!!audience && willGet === 0)} onClick={() => setConfirming(true)}
+          <button type="button" disabled={blocking.length > 0 || (mode === 'later' && (!when || new Date(when).getTime() < Date.now() + 2 * 60_000)) || (!!audience && willGet === 0)} onClick={() => setConfirming(true)}
             className="btn-primary w-full justify-center py-3.5 text-base disabled:opacity-50 disabled:cursor-not-allowed">
             {mode === 'later' ? <><CalendarClock className="w-5 h-5" /> תזמון השליחה</> : <><Send className="w-5 h-5" /> שליחה ל-{willGet} נמענים</>}
           </button>
@@ -290,8 +297,8 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
             </div>
             <p className="text-slate-600">
               המייל <strong>"{meta.subject}"</strong> יישלח ל-<strong>{willGet}</strong> נמענים
-              {mode === 'later' && when ? ` ב-${new Date(when).toLocaleString('he-IL')}` : ''}.
-              אחרי השליחה אי אפשר לבטל.
+              {mode === 'later' && when ? ` ${new Date(when).toLocaleString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}.
+              {mode === 'later' ? ' עד מועד השליחה אפשר לבטל את התזמון בדף הקמפיינים.' : ' אחרי השליחה אי אפשר לבטל.'}
             </p>
             {skipAlreadyGot && dupCount > 0 && (
               <p className="text-xs text-red-700 bg-red-50 rounded-xl p-3 mt-3">{dupCount} שכבר קיבלו מייל עם אותו נושא לא יקבלו אותו שוב.</p>
@@ -302,7 +309,7 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
             <div className="modal-footer">
               <button onClick={() => setConfirming(false)} className="btn-secondary">ביטול</button>
               <button onClick={doSend} disabled={sending} className="btn-primary">
-                {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'כן, לשלוח'}
+                {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : mode === 'later' ? 'כן, לתזמן' : 'כן, לשלוח'}
               </button>
             </div>
           </div>
