@@ -13,6 +13,8 @@ interface Booking {
   id: string; leadId: string; name: string; phone: string; email: string; org: string; role?: string | null; about?: string | null; start: string; duration: number;
   status: 'BOOKED' | 'CONFIRMED' | 'NOT_CONFIRMED' | 'CANCELED' | 'DONE'; meetLink: string | null; googleEventId: string | null;
   warmSentAt: string | null; confirmSentAt: string | null; finalSentAt: string | null; noReplyAt: string | null;
+  warmOpenedAt: string | null; confirmOpenedAt: string | null; finalOpenedAt: string | null; manageViewedAt: string | null;
+  seen: string; warmFromEarlier?: boolean;
   plan: { lastMinute?: boolean; warm: string; confirm: string; noReply: string; final: string };
   log: LogItem[];
 }
@@ -37,12 +39,21 @@ const PLACEHOLDERS = '{שם} {שם_מלא} {שם_העמותה} {יום} {תאר�
 
 const LATE = 'נקבעה פחות מ-24 שעות מראש';
 
-function Step({ label, at, sent, skipped }: { label: string; at: string; sent: string | null; skipped?: boolean | string }) {
+function Step({ label, at, sent, skipped, opened, earlier }: { label: string; at: string; sent: string | null; skipped?: boolean | string; opened?: string | null; earlier?: boolean }) {
   return (
-    <li className="flex items-center gap-2 text-xs">
-      {sent ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : skipped ? <XCircle className="w-3.5 h-3.5 text-slate-300" /> : <Clock className="w-3.5 h-3.5 text-slate-400" />}
-      <span className="text-slate-700">{label}</span>
-      <span className="text-slate-400">{sent ? `נשלח ${short(sent)}` : skipped ? (skipped === true ? 'לא נשלח' : `לא נשלח (${skipped})`) : `מתוכנן ${short(at)}`}</span>
+    <li className="text-xs">
+      <div className="flex items-center gap-2 flex-wrap">
+        {sent ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : skipped ? <XCircle className="w-3.5 h-3.5 text-slate-300" /> : <Clock className="w-3.5 h-3.5 text-slate-400" />}
+        <span className="text-slate-700">{label}</span>
+        <span className="text-slate-400">{sent ? (earlier ? `לא נשלח שוב: כבר קיבל בפגישה הקודמת (${short(sent)})` : `נשלח ${short(sent)}`) : skipped ? (skipped === true ? 'לא נשלח' : `לא נשלח (${skipped})`) : `מתוכנן ${short(at)}`}</span>
+      </div>
+      {sent && !earlier && (
+        <div className="mr-5 mt-0.5">
+          {opened
+            ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5"><Eye className="w-3 h-3" />נפתח {short(opened)}</span>
+            : <span className="inline-block rounded-full bg-amber-50 text-amber-700 px-2 py-0.5">עוד לא נפתח</span>}
+        </div>
+      )}
     </li>
   );
 }
@@ -66,11 +77,17 @@ function BookingCard({ b, onChange }: { b: Booking; onChange: () => void }) {
       </div>
 
       {active && (
-        <ul className="mt-3 space-y-1">
-          <Step label="① מייל חימום (50 שעות לפני)" at={b.plan.warm} sent={b.warmSentAt} skipped={b.plan.lastMinute && !b.warmSentAt ? LATE : false} />
-          <Step label="② מייל אישור הגעה (24 שעות לפני)" at={b.plan.confirm} sent={b.confirmSentAt} skipped={b.confirmSentAt ? false : b.plan.lastMinute ? LATE : b.status === 'CONFIRMED'} />
-          <Step label="③ מייל תזכורת (שעתיים לפני)" at={b.plan.final} sent={b.finalSentAt} />
+        <ul className="mt-3 space-y-1.5">
+          <Step label="① מייל חימום (50 שעות לפני)" at={b.plan.warm} sent={b.warmSentAt} opened={b.warmOpenedAt} earlier={b.warmFromEarlier} skipped={b.plan.lastMinute && !b.warmSentAt ? LATE : false} />
+          <Step label="② מייל אישור הגעה (24 שעות לפני)" at={b.plan.confirm} sent={b.confirmSentAt} opened={b.confirmOpenedAt} skipped={b.confirmSentAt ? false : b.plan.lastMinute ? LATE : b.status === 'CONFIRMED'} />
+          <Step label="③ מייל תזכורת (שעתיים לפני)" at={b.plan.final} sent={b.finalSentAt} opened={b.finalOpenedAt} />
+          {b.manageViewedAt && <li className="text-xs text-slate-600">↪ נכנס/ה לדף שינוי המועד {short(b.manageViewedAt)}</li>}
         </ul>
+      )}
+      {(b.status === 'NOT_CONFIRMED' || (b.status === 'BOOKED' && b.confirmSentAt)) && (
+        <p className={clsx('mt-2 text-xs rounded-lg px-3 py-2', b.confirmOpenedAt || b.manageViewedAt ? 'bg-amber-50 text-amber-800' : 'bg-slate-50 text-slate-700')}>
+          {b.status === 'NOT_CONFIRMED' ? 'לא אישר/ה: ' : 'עוד לא אישר/ה: '}{b.seen}
+        </p>
       )}
 
       <div className="flex flex-wrap items-center gap-3 mt-3 pt-3 border-t border-slate-100">
@@ -209,11 +226,23 @@ function SettingsPanel() {
   const qc = useQueryClient();
   const { data } = useQuery<{ settings: Settings; defaults: Settings }>({ queryKey: ['consult-settings'], queryFn: () => api.get('/consults/settings').then((r) => r.data) });
   const [s, setS] = useState<Settings | null>(null);
+  const [sending, setSending] = useState(false);
   useEffect(() => { if (data) setS(data.settings); }, [data]);
   if (!s || !data) return null;
   const set = (patch: Partial<Settings>) => setS({ ...s, ...patch });
   const save = async () => {
     try { await api.put('/consults/settings', s); toast.success('נשמר'); qc.invalidateQueries({ queryKey: ['consult-settings'] }); qc.invalidateQueries({ queryKey: ['consults'] }); } catch { toast.error('השמירה נכשלה'); }
+  };
+  const preview = async () => {
+    setSending(true);
+    try {
+      const { data: r } = await api.post('/consults/preview-emails', { warmSubject: s.warmSubject, warmBody: s.warmBody, confirmSubject: s.confirmSubject, confirmText: s.confirmText, finalSubject: s.finalSubject, finalText: s.finalText });
+      toast.success(`נשלחו ${r.count} מיילים לדוגמה אל ${r.to}`);
+    } catch (e: any) {
+      toast.error(e.response?.data?.error || 'השליחה נכשלה');
+    } finally {
+      setSending(false);
+    }
   };
   const text = (key: 'warmSubject' | 'warmBody' | 'confirmSubject' | 'confirmText' | 'finalSubject' | 'finalText', label: string, rows: number) => (
     <div>
@@ -265,7 +294,12 @@ function SettingsPanel() {
         {text('finalSubject', '③ מייל שעתיים לפני: נושא', 1)}
         {text('finalText', '③ גוף המייל (מתחתיו כפתור כניסה לפגישה)', 3)}
       </div>
-      <button className="btn-primary" onClick={save}><Save className="w-4 h-4" />שמירה</button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button className="btn-primary" onClick={save}><Save className="w-4 h-4" />שמירה</button>
+        <button className="btn-secondary" onClick={preview} disabled={sending}><Mail className="w-4 h-4" />{sending ? 'שולח...' : 'שליחת 3 המיילים אליי לדוגמה'}</button>
+      </div>
+      <p className="text-xs text-slate-500">המיילים לדוגמה יוצאים לכתובת שלך עם פרטים מומצאים ("ישראל ישראלי", "עמותת דוגמה"), בדיוק כפי שהם ייראו אצל מי שקבע. נשלח הנוסח שעל המסך, גם אם עוד לא שמרת.</p>
+      <p className="text-xs text-slate-500">"נפתח" מופיע כשתמונה קטנה במייל נטענת. רוב תוכנות המייל טוענות אותה, אבל יש שחוסמות תמונות. לכן "עוד לא נפתח" אומר שכנראה לא ראה, לא בוודאות.</p>
     </div>
   );
 }

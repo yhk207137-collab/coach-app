@@ -467,6 +467,7 @@ model CampaignSend {
   error          String?
   sentAt         DateTime?
   deliveredAt    DateTime?
+  statusCheckedAt DateTime?
   openedAt       DateTime?
   clickedAt      DateTime?
   downloadedAt   DateTime?
@@ -626,6 +627,11 @@ model ConsultBooking {
   confirmedAt   DateTime?
   canceledAt    DateTime?
   rescheduledAt DateTime?
+  // When they first opened each email (an image in the email loads), and opened the page to move or cancel
+  warmOpenedAt    DateTime?
+  confirmOpenedAt DateTime?
+  finalOpenedAt   DateTime?
+  manageViewedAt  DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -719,4 +725,29 @@ model SentEmail {
   @@index([createdAt])
   @@index([kind, createdAt])
   @@index([groupKey])
+}
+
+// ── Social networks: what went up (WhatsApp status, LinkedIn) and the content plan ──
+enum SocialPlatform {
+  WHATSAPP
+  LINKEDIN
+}
+
+model SocialPost {
+  id        String         @id @default(cuid())
+  platform  SocialPlatform
+  day       String // Israel day, e.g. "2026-12-07"
+  text      String         @default("")
+  planned   Boolean        @default(false) // a place in the content plan
+  posted    Boolean        @default(false)
+  postedAt  DateTime?
+  fileUrl   String?
+  fileName  String?
+  fileType  String?
+  views     Int?
+  notes     String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([day])
 }

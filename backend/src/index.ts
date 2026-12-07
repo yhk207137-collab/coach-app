@@ -16,6 +16,7 @@ import { alertsTick } from './services/alerts';
 import { chargeDueMeetings } from './services/meetingBilling';
 import { consultTick } from './services/consult';
 import consultRoutes from './routes/consults';
+import socialRoutes from './routes/social';
 import sentEmailRoutes from './routes/sentEmails';
 import { consultPublicRouter } from './routes/consultPublic';
 import marketingRoutes from './routes/marketing';
@@ -147,6 +148,7 @@ app.use('/api/services', serviceRoutes);
 app.use('/api/marketing', marketingRoutes);
 app.use('/api/alerts', alertRoutes);
 app.use('/api/consults', consultRoutes);
+app.use('/api/social', socialRoutes);
 app.use('/api/sent-emails', sentEmailRoutes);
 
 app.get('/api/health', (_, res) =>

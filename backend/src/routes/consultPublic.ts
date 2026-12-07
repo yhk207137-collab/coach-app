@@ -3,7 +3,7 @@
 import { prisma } from '../lib/prisma';
 import { asyncRouter } from '../lib/asyncRouter';
 import { normalizeEmail } from './marketing';
-import { bookConsult, cancelConsult, ConsultError, dateLabel, dayName, freeSlots, confirmByToken, hhmm, phoneDigits, placesLeft, rescheduleConsult } from '../services/consult';
+import { bookConsult, cancelConsult, ConsultError, dateLabel, dayName, freeSlots, confirmByToken, hhmm, markManageViewed, phoneDigits, placesLeft, rescheduleConsult } from '../services/consult';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 const str = (v: unknown, max: number) => {
@@ -61,6 +61,7 @@ consultPublicRouter.post('/book', async (req, res) => {
 consultPublicRouter.get('/manage/:token', async (req, res) => {
   const b = await prisma.consultBooking.findUnique({ where: { token: req.params.token } });
   if (!b) return res.status(404).json({ ok: false, error: 'not-found', message: MESSAGES['not-found'] });
+  if (ACTIVE.includes(b.status)) await markManageViewed(b).catch(() => {});
   const slots = ACTIVE.includes(b.status) && b.start > new Date() ? (await freeSlots(new Date(), { ignoreBookingId: b.id })).slots.map((t) => t.toISOString()) : [];
   res.json({ ok: true, booking: view(b), slots });
 });
