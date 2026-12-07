@@ -127,7 +127,7 @@ function ImageFields({ b, onUpdate, onPickImage, showWidth = true }: { b: Block;
 function BoldField() {
   return (
     <Field label="הדגשה">
-      <button type="button" data-bold-btn onMouseDown={(e) => e.preventDefault()} onClick={makeBold}
+      <button type="button" data-bold-btn onMouseDown={(e) => e.preventDefault()} onPointerDown={(e) => e.preventDefault()} onClick={makeBold}
         className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 hover:border-primary-400 hover:bg-primary-50 text-slate-800 font-bold">
         <Bold className="w-4 h-4" />טקסט מודגש
       </button>
