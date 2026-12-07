@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { todaysPosts } from './social';
 import { sendEmail } from '../lib/email';
 import { getBaseUrl, getMarketingSettings } from './marketing';
 
@@ -453,6 +454,17 @@ function row(a: Alert, base: string) {
 <div style="font-size:13px;margin-top:5px;">${links}</div></td></tr>`;
 }
 
+const PLATFORM_NAME: Record<string, string> = { WHATSAPP: 'סטטוס וואטסאפ', LINKEDIN: 'לינקדאין' };
+// Today's posts: the text in a box, easy to copy with a long press.
+function socialRows(posts: { platform: string; text: string }[], base: string) {
+  return posts.map((p) => `<tr><td style="padding:11px 0;border-bottom:1px solid #e2e8f0;text-align:right;">
+<div style="font-size:14px;font-weight:700;color:${p.platform === 'WHATSAPP' ? '#15803d' : '#0a66c2'};">${PLATFORM_NAME[p.platform] || p.platform}</div>
+${p.text.trim()
+    ? `<div style="margin-top:6px;background:#f1f5f9;border-radius:8px;padding:10px 12px;font-size:14px;color:#0f172a;line-height:1.6;white-space:pre-wrap;">${esc(p.text.trim())}</div>`
+    : `<div style="font-size:13px;color:#b45309;margin-top:4px;">עוד לא כתבת מה עולה. <a href="${esc(base)}/social" style="color:${TEAL};font-weight:700;text-decoration:none;">לכתיבה</a></div>`}
+</td></tr>`).join('');
+}
+
 export async function buildBrief(now = new Date()) {
   const [alerts, mkt, base, allMeetings, collected, newLeads, newContacts] = await Promise.all([
     collectAlerts(now),
@@ -467,6 +479,7 @@ export async function buildBrief(now = new Date()) {
     prisma.lead.count({ where: { createdAt: { gte: new Date(startOfDay(now).getTime() - DAY), lt: startOfDay(now) } } }),
     prisma.contact.count({ where: { createdAt: { gte: new Date(startOfDay(now).getTime() - DAY), lt: startOfDay(now) } } }),
   ]);
+  const social = await todaysPosts(now);
 
   const moneyAlerts = alerts.filter((a) => a.kind === 'payment' || a.kind === 'invoice');
   const late = moneyAlerts.filter((a) => a.severity === 'critical');
@@ -484,6 +497,7 @@ export async function buildBrief(now = new Date()) {
     lateTasks.length + todayTasks.length ? count(lateTasks.length + todayTasks.length, 'משימה אחת לטפל בה', 'משימות לטפל בהן') : '',
     urgentProjects.length ? count(urgentProjects.length, 'פרויקט אחד דחוף', 'פרויקטים דחופים') : '',
     !late.length && followUps.length ? count(followUps.length, 'דבר אחד למעקב', 'דברים למעקב') : '',
+    social.length ? count(social.length, 'פרסום אחד ברשתות', 'פרסומים ברשתות') : '',
   ].filter(Boolean);
 
   const name = firstName(mkt.senderName || '');
@@ -502,6 +516,7 @@ export async function buildBrief(now = new Date()) {
   const more = (list: Alert[], max: number) => (list.length > max ? `<tr><td style="padding:9px 0;font-size:13px;color:#64748b;text-align:right;">ועוד ${list.length - max} בדף ההתראות</td></tr>` : '');
   const body = [
     section('פגישות היום', meetingRows),
+    section('היום ברשתות', socialRows(social, base) + (social.length ? `<tr><td style="padding:9px 0;font-size:13px;text-align:right;"><a href="${esc(base)}/social" style="color:${TEAL};font-weight:700;text-decoration:none;">אחרי שהעלית, לסמן "עלה"</a></td></tr>` : '')),
     section('תשלומים', rows(moneyAlerts, 8) + more(moneyAlerts, 8)),
     section('משימות', rows(tasks, 8) + more(tasks, 8)),
     section('פרויקטים', rows(projectAlerts, 6) + more(projectAlerts, 6)),
