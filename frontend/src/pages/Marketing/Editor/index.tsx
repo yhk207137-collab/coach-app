@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import { ArrowRight, Undo2, Redo2, Eye, Monitor, Smartphone, Loader2, CheckCircle2, Save, LayoutTemplate, MailPlus } from 'lucide-react';
+import { ArrowRight, Undo2, Redo2, Eye, Monitor, Smartphone, Loader2, CheckCircle2, Save, LayoutTemplate, MailPlus, X, PencilRuler } from 'lucide-react';
 import api from '../../../services/api';
 import { BLOCKS, Block, Campaign, Design, DesignSettings, DomainStatus, MarketingSettings, RICH_TYPES, newId, GUIDE_MAIL_BLOCK } from '../shared';
 import Canvas from './Canvas';
@@ -42,6 +42,15 @@ export default function CampaignEditor() {
   const [preview, setPreview] = useState(false);
   const [pickFor, setPickFor] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
+  // On a phone the blocks panel opens as a sheet from the bottom instead of a side column.
+  const [sheet, setSheet] = useState(false);
+  const isPhone = () => window.matchMedia('(max-width: 767px)').matches;
+  // Text is edited right in the email, so tapping text does not cover it with the sheet.
+  const select = (bid: string | null) => {
+    setSelectedId(bid);
+    const b = bid ? design?.blocks.find((x) => x.id === bid) : null;
+    if (b && !RICH_TYPES.includes(b.type) && isPhone()) setSheet(true);
+  };
   const past = useRef<Design[]>([]);
   const future = useRef<Design[]>([]);
   const lastSnapshot = useRef<number>(0);
@@ -233,18 +242,18 @@ export default function CampaignEditor() {
   })();
 
   return (
-    <div className="h-screen flex flex-col bg-slate-100" dir="rtl">
-      <header className="h-16 flex-shrink-0 bg-white border-b border-slate-200 flex items-center gap-3 px-4">
+    <div className="h-[100dvh] flex flex-col bg-slate-100" dir="rtl">
+      <header className="flex-shrink-0 bg-white border-b border-slate-200 flex flex-wrap md:flex-nowrap items-center gap-x-2 gap-y-1.5 md:gap-3 px-2 md:px-4 py-2 md:py-0 md:h-16">
         <button type="button" onClick={goBack} className="btn-ghost p-2" title="חזרה"><ArrowRight className="w-5 h-5" /></button>
         <input
           value={meta.name}
           onChange={(e) => updateMeta({ name: e.target.value })}
-          className="font-semibold text-slate-900 bg-transparent rounded-lg px-2 py-1 hover:bg-slate-50 focus:bg-slate-50 outline-none min-w-0 w-48 lg:w-72"
+          className="font-semibold text-slate-900 bg-transparent rounded-lg px-2 py-1 hover:bg-slate-50 focus:bg-slate-50 outline-none min-w-0 flex-1 md:flex-none md:w-48 lg:w-72"
           title="שם הקמפיין (רק אתם רואים אותו)"
         />
-        <div className="flex bg-slate-100 rounded-xl p-1 gap-1 mx-auto">
-          <button type="button" onClick={() => setStep('design')} className={clsx('px-4 py-1.5 rounded-lg text-sm font-medium', step === 'design' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500')}>1. עיצוב</button>
-          <button type="button" onClick={async () => { await flush(); setStep('send'); }} className={clsx('px-4 py-1.5 rounded-lg text-sm font-medium', step === 'send' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500')}>
+        <div className="order-last md:order-none basis-full md:basis-auto flex bg-slate-100 rounded-xl p-1 gap-1 md:mx-auto">
+          <button type="button" onClick={() => setStep('design')} className={clsx('flex-1 md:flex-none px-4 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap', step === 'design' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500')}>1. עיצוב</button>
+          <button type="button" onClick={async () => { await flush(); setStep('send'); }} className={clsx('flex-1 md:flex-none px-4 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap', step === 'send' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500')}>
             2. {campaign.kind === 'WELCOME' ? 'הגדרות והפעלה' : 'הגדרות ושליחה'}
           </button>
         </div>
@@ -262,9 +271,9 @@ export default function CampaignEditor() {
             <button type="button" onClick={saveAsTemplate} className="btn-ghost text-sm hidden lg:inline-flex" title="שמירה כתבנית לשימוש חוזר"><LayoutTemplate className="w-4 h-4" /> שמירה כתבנית</button>
           </>
         )}
-        <button type="button" onClick={async () => { await flush(); setPreview(true); }} className="btn-secondary text-sm"><Eye className="w-4 h-4" /> תצוגה מקדימה</button>
+        <button type="button" onClick={async () => { await flush(); setPreview(true); }} className="btn-secondary text-sm px-2.5 md:px-4" title="תצוגה מקדימה"><Eye className="w-4 h-4" /><span className="hidden md:inline"> תצוגה מקדימה</span></button>
         {step === 'design' && (
-          <button type="button" onClick={async () => { await flush(); setStep('send'); }} className="btn-primary text-sm">
+          <button type="button" onClick={async () => { await flush(); setStep('send'); }} className="btn-primary text-sm hidden md:inline-flex">
             <Save className="w-4 h-4" /> {campaign.kind === 'WELCOME' ? 'המשך להפעלה' : 'המשך לשליחה'}
           </button>
         )}
@@ -272,23 +281,32 @@ export default function CampaignEditor() {
 
       {step === 'design' ? (
         <div className="flex-1 flex min-h-0">
-          <aside className="w-80 flex-shrink-0 bg-white border-l border-slate-200 overflow-y-auto">
+          <aside className={clsx(
+            'bg-white overflow-y-auto',
+            // Desktop: a column on the side. Phone: a sheet from the bottom, opened with the button or by tapping a block.
+            'md:static md:block md:w-80 md:flex-shrink-0 md:border-l md:border-slate-200 md:max-h-none md:rounded-none md:shadow-none',
+            sheet ? 'fixed inset-x-0 bottom-0 z-50 max-h-[65dvh] rounded-t-2xl shadow-2xl border-t border-slate-200' : 'hidden',
+          )}>
+            <div className="md:hidden sticky top-0 z-10 bg-white flex items-center justify-between px-4 py-2 border-b border-slate-100">
+              <span className="text-sm font-semibold text-slate-700">{selected ? 'עריכת הבלוק' : 'הוספת בלוקים ועיצוב'}</span>
+              <button type="button" onClick={() => setSheet(false)} className="btn-ghost p-1.5" title="סגירה"><X className="w-5 h-5" /></button>
+            </div>
             {readOnly ? (
               <div className="p-5 text-sm text-slate-500">הקמפיין כבר נשלח, ולכן אי אפשר לשנות אותו. אפשר לשכפל אותו מרשימת הקמפיינים ולערוך את העותק.</div>
             ) : (
               <Panel
                 design={design}
                 selected={selected}
-                onAdd={addAfterSelected}
+                onAdd={(t) => { addAfterSelected(t); }}
                 onUpdate={updateBlock}
                 onSettings={updateSettings}
                 onDeselect={() => setSelectedId(null)}
-                onRemove={removeBlock}
+                onRemove={(bid) => { removeBlock(bid); setSheet(false); }}
                 onPickImage={setPickFor}
               />
             )}
           </aside>
-          <main className="flex-1 overflow-y-auto relative">
+          <main className="flex-1 min-w-0 overflow-y-auto relative pb-24 md:pb-0">
             {richSelected && !readOnly && (
               // Zero-height sticky row: the toolbar floats over the canvas instead of pushing the email down.
               <div className="sticky top-3 z-40 h-0 flex justify-center pointer-events-none">
@@ -311,7 +329,7 @@ export default function CampaignEditor() {
                 settings={mkt?.settings}
                 selectedId={selectedId}
                 mobile={mobile}
-                onSelect={setSelectedId}
+                onSelect={select}
                 onUpdate={updateBlock}
                 onMove={moveBlock}
                 onInsert={insertBlock}
@@ -320,6 +338,12 @@ export default function CampaignEditor() {
                 onPickImage={setPickFor}
               />
             </div>
+            {!sheet && !readOnly && (
+              <div className="md:hidden fixed bottom-0 inset-x-0 z-30 flex gap-2 p-3 bg-white/95 border-t border-slate-200">
+                <button type="button" onClick={() => { setSelectedId(null); setSheet(true); }} className="btn-secondary flex-1 justify-center text-sm"><PencilRuler className="w-4 h-4" /> הוספה ועיצוב</button>
+                <button type="button" onClick={async () => { await flush(); setStep('send'); }} className="btn-primary flex-1 justify-center text-sm"><Save className="w-4 h-4" /> {campaign.kind === 'WELCOME' ? 'המשך להפעלה' : 'המשך לשליחה'}</button>
+              </div>
+            )}
           </main>
         </div>
       ) : (
