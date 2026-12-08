@@ -82,6 +82,7 @@ async function deliverGuide(r: Request, { settings, welcome, base }: Ctx) {
         email: r.email, name: r.name, source: r.code || 'בקשה במייל', tags: [LIST],
         status: consent ? 'SUBSCRIBED' : 'NO_CONSENT',
         ...(consent ? consentData : { consentMethod: 'email-request-no-list' }),
+        guideRequestedAt: new Date(),
       },
     });
   } else {
@@ -92,6 +93,7 @@ async function deliverGuide(r: Request, { settings, welcome, base }: Ctx) {
         name: existing.name || r.name,
         tags: existing.tags.includes(LIST) ? existing.tags : [...existing.tags, LIST],
         ...(rejoin ? { status: 'SUBSCRIBED', unsubscribedAt: null, ...consentData } : {}),
+        ...(existing.guideRequestedAt ? {} : { guideRequestedAt: new Date() }),
       },
     });
   }

@@ -428,6 +428,8 @@ model Contact {
   consentIp      String?
   consentMethod  String?
   unsubscribedAt DateTime?
+  // The FIRST time they asked for the guide (the form or by email), also when they were already a contact
+  guideRequestedAt DateTime?
   unsubToken     String         @unique @default(cuid())
   sends          CampaignSend[]
   visits         PageVisit[]

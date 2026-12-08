@@ -98,7 +98,7 @@ export default function TrackingPage() {
 
   const steps = [
     { label: 'נכנסו לדף הנחיתה', value: funnel.visitors, sub: `${funnel.visits} כניסות בסך הכל`, icon: Eye, color: 'bg-blue-100 text-blue-600' },
-    { label: 'נרשמו לקבלת המדריך', value: funnel.signups, sub: `${pct(funnel.signups, funnel.visitors)}% מהנכנסים`, icon: UserPlus, color: 'bg-sky-100 text-sky-600' },
+    { label: 'ביקשו את המדריך', value: funnel.signups, sub: `${pct(funnel.signups, funnel.visitors)}% מהנכנסים`, icon: UserPlus, color: 'bg-sky-100 text-sky-600' },
     { label: 'קיבלו את המדריך במייל', value: funnel.guideSent, sub: setup.welcomeActive ? `${pct(funnel.guideSent, funnel.signups)}% מהנרשמים` : 'המייל האוטומטי כבוי', icon: Send, color: 'bg-indigo-100 text-indigo-600' },
     { label: 'פתחו את המייל', value: funnel.opened, sub: `${pct(funnel.opened, funnel.guideSent)}% ממי שקיבל`, icon: MailOpen, color: 'bg-emerald-100 text-emerald-600' },
     { label: 'הורידו את המדריך', value: funnel.downloaded, sub: `${pct(funnel.downloaded, funnel.guideSent)}% ממי שקיבל`, icon: FileDown, color: 'bg-primary-100 text-primary-700' },
@@ -119,6 +119,7 @@ export default function TrackingPage() {
         <div>
           <h1 className="page-title">מעקב</h1>
           <p className="page-subtitle">מי נכנס לדף הנחיתה, מי נרשם, מי פתח את המייל ומי הוריד את המדריך</p>
+          <p className="text-xs text-slate-400 mt-1">{days ? `המספרים הם של ${days} הימים האחרונים בלבד, ולכן משתנים כל יום. לסך הכל: "מההתחלה".` : 'כל המספרים מאז שהמערכת התחילה לעקוב.'}</p>
         </div>
         <div className="flex bg-slate-100 rounded-xl p-1 gap-1 self-start whitespace-nowrap">
           {PERIODS.map((p) => (

@@ -55,13 +55,14 @@ export default function LivePage() {
   useEffect(() => {
     const first = data?.latest[0];
     if (!first) return;
-    if (lastSeen.current && lastSeen.current !== first.id) {
+    const key = `${first.id}:${first.at}`;
+    if (lastSeen.current && lastSeen.current !== key) {
       setFresh(first);
       try { navigator.vibrate?.([120, 60, 120]); } catch { /* not on every phone */ }
       const t = setTimeout(() => setFresh(null), 12_000);
       return () => clearTimeout(t);
     }
-    lastSeen.current = first.id;
+    lastSeen.current = key;
   }, [data]);
   useEffect(() => { if (fresh) lastSeen.current = fresh.id; }, [fresh]);
 
@@ -123,7 +124,7 @@ export default function LivePage() {
               {data.latest.length > 0 && (
                 <div className="mt-2.5 space-y-1">
                   {data.latest.slice(0, 4).map((c) => (
-                    <p key={c.id} className={clsx('text-xs flex items-center gap-1.5', fresh?.id === c.id ? 'text-[#5CE1E6]' : 'text-slate-200')}>
+                    <p key={c.id + c.at} className={clsx('text-xs flex items-center gap-1.5', fresh?.id === c.id ? 'text-[#5CE1E6]' : 'text-slate-200')}>
                       <UserPlus className="w-3 h-3 flex-shrink-0 text-[#5CE1E6]" />
                       <span className="flex-1 truncate">נרשם/ה · {c.source}</span>
                       <span className="text-[11px] text-slate-400 flex-shrink-0">{ago(c.at, tick)}</span>

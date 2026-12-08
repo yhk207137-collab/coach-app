@@ -419,6 +419,46 @@ export async function getWelcomeCampaign() {
   });
 }
 
+// People whose first request for the guide was since a time. A contact who was already in the system
+// (imported, added by hand) counts on their first request; asking again does not count twice.
+// Contacts from before guideRequestedAt existed fall back to when they were created.
+export const GUIDE_REQUEST_METHODS = ['checkbox', 'form', 'email-request', 'email-request-no-list', 'email-reply'];
+export const guideRequestsSince = (since: Date) => ({
+  OR: [{ guideRequestedAt: { gte: since } }, { guideRequestedAt: null, createdAt: { gte: since }, consentMethod: { in: GUIDE_REQUEST_METHODS } }],
+});
+export const requestedAt = (c: { createdAt: Date; guideRequestedAt: Date | null }) => c.guideRequestedAt ?? c.createdAt;
+
+// Someone who was already a contact asked for the guide: if they never got it, queue the welcome email;
+// if they did, send it again on the same tracked row, unless it went out in the last 10 minutes.
+export async function sendGuideAgain(contactId: string) {
+  const welcome = await prisma.campaign.findFirst({ where: { kind: 'WELCOME', status: 'ACTIVE' } });
+  if (!welcome || !(await sendingDomainStatus()).ready) return;
+  const contact = await prisma.contact.findUnique({ where: { id: contactId } });
+  if (!contact || contact.status !== 'SUBSCRIBED') return;
+  const send = await prisma.campaignSend.findUnique({ where: { campaignId_contactId: { campaignId: welcome.id, contactId } } });
+  if (!send) return enqueueWelcome(contactId, contact.email);
+  if (['QUEUED', 'SENDING'].includes(send.status)) return;
+  if (send.sentAt && Date.now() - send.sentAt.getTime() < 10 * 60_000) return;
+  const [settings, base] = await Promise.all([getMarketingSettings(), getBaseUrl()]);
+  const built = buildForSend(welcome, contact, send.id, welcome.baseUrl || base, settings);
+  const resendId = await sendEmail(contact.email, built.subject, built.html, await guideAttachment(settings), {
+    logAs: 'המדריך (ביקש שוב)',
+    logGroup: `campaign:${welcome.id}`,
+    fromName: welcome.fromName || settings.senderName,
+    replyTo: settings.replyTo || undefined,
+    text: built.text,
+    idempotencyKey: `again-${send.id}-${Math.floor(Date.now() / 600_000)}`,
+    headers: {
+      'List-Unsubscribe': `<${built.oneClickUrl}>${settings.replyTo ? `, <mailto:${settings.replyTo}?subject=unsubscribe>` : ''}`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  });
+  await prisma.campaignSend.update({
+    where: { id: send.id },
+    data: { status: 'SENT', sentAt: new Date(), resendId, error: null, statusCheckedAt: null },
+  });
+}
+
 export async function enqueueWelcome(contactId: string, email: string) {
   const welcome = await prisma.campaign.findFirst({ where: { kind: 'WELCOME', status: 'ACTIVE' } });
   if (!welcome) return;

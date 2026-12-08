@@ -1,7 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { asyncRouter } from '../lib/asyncRouter';
 import { normalizeEmail } from './marketing';
-import { enqueueWelcome, verifyClick, getMarketingSettings, isGuideUrl } from '../services/marketing';
+import { enqueueWelcome, sendGuideAgain, verifyClick, getMarketingSettings, isGuideUrl } from '../services/marketing';
 import { safeUrl } from '../services/emailRender';
 import { isWidgetToken, widgetNumbers, widgetHtml } from '../services/liveWidget';
 import { markOpened } from '../services/consult';
@@ -67,9 +67,10 @@ publicRouter.post('/subscribe', async (req, res) => {
   const existing = await prisma.contact.findUnique({ where: { email } });
   let contactId: string;
   let shouldWelcome = false;
+  let askedAgain = false;
   if (!existing) {
     const created = await prisma.contact.create({
-      data: { email, name, phone: str(b.phone, 30), source: str(b.source, 60) || 'דף נחיתה', tags: list ? [list] : [], ...consent },
+      data: { email, name, phone: str(b.phone, 30), source: str(b.source, 60) || 'דף נחיתה', tags: list ? [list] : [], ...consent, guideRequestedAt: new Date() },
     });
     contactId = created.id;
     shouldWelcome = true;
@@ -83,14 +84,17 @@ publicRouter.post('/subscribe', async (req, res) => {
         phone: existing.phone || str(b.phone, 30),
         tags: list && !existing.tags.includes(list) ? [...existing.tags, list] : existing.tags,
         ...(resubscribed ? { status: 'SUBSCRIBED', unsubscribedAt: null, ...consent } : {}),
+        ...(existing.guideRequestedAt ? {} : { guideRequestedAt: new Date() }),
       },
     });
     contactId = existing.id;
-    shouldWelcome = resubscribed;
+    // Already a contact (on the list, imported, or back on it): they asked for the guide, so it goes out.
+    askedAgain = true;
   }
   const vid = visitorId(b.vid);
   if (vid) await prisma.pageVisit.updateMany({ where: { visitorId: vid, contactId: null }, data: { contactId } });
   if (shouldWelcome) void enqueueWelcome(contactId, email).catch((e) => console.error('[MARKETING] welcome enqueue:', e?.message || e));
+  if (askedAgain) void sendGuideAgain(contactId).catch((e) => console.error('[MARKETING] guide again:', e?.message || e));
   res.json({ ok: true });
 });
 
