@@ -459,6 +459,63 @@ export async function sendGuideAgain(contactId: string) {
   });
 }
 
+// ── Guide check: who asked for the guide, and did they get it ───────────────
+// One person can get the guide two ways: the welcome email (tracked: opens, downloads) or, when they asked
+// by email, a direct reply (MailRequest 'sent'). Everyone counts once.
+
+export type GuideFate = 'got' | 'bounced' | 'waiting' | 'failed' | 'missing';
+
+export async function guideCheck() {
+  const welcome = await getWelcomeCampaign();
+  const [people, sends, mailed, subscribed] = await Promise.all([
+    prisma.contact.findMany({
+      where: guideRequestsSince(new Date(0)),
+      select: { id: true, name: true, email: true, status: true, consentMethod: true, source: true, createdAt: true, guideRequestedAt: true },
+    }),
+    prisma.campaignSend.findMany({ where: { campaignId: welcome.id }, select: { contactId: true, status: true, sentAt: true, error: true } }),
+    prisma.mailRequest.findMany({ where: { status: 'sent' }, select: { contactId: true, email: true, createdAt: true } }),
+    prisma.contact.findMany({ where: { status: 'SUBSCRIBED' }, select: { id: true, consentMethod: true } }),
+  ]);
+  // (Filtered here: SQL's NOT over empty fields would drop exactly the people this is looking for.)
+  const asked = new Set(people.map((p) => p.id));
+  const onListNotAsked = subscribed.filter((c) => !asked.has(c.id));
+  const sendOf = new Map(sends.map((s) => [s.contactId, s]));
+  const mailedAt = new Map<string, Date>();
+  for (const m of mailed) for (const k of [m.contactId, m.email.toLowerCase()]) if (k && !mailedAt.has(k)) mailedAt.set(k, m.createdAt);
+  const rows = people.map((c) => {
+    const send = sendOf.get(c.id);
+    const direct = mailedAt.get(c.id) || mailedAt.get(c.email.toLowerCase());
+    let fate: GuideFate;
+    let gotAt: Date | null = null;
+    if (send && ['SENT', 'DELIVERED'].includes(send.status)) { fate = 'got'; gotAt = send.sentAt; }
+    else if (direct) { fate = 'got'; gotAt = direct; }
+    else if (send?.status === 'BOUNCED') fate = 'bounced';
+    else if (send && ['QUEUED', 'SENDING'].includes(send.status)) fate = 'waiting';
+    else if (send) fate = 'failed';
+    else fate = 'missing';
+    return { ...c, requestedAt: requestedAt(c), fate, gotAt, error: send?.error || null, byMail: !!c.consentMethod?.startsWith('email-') };
+  });
+  const by = (f: (r: (typeof rows)[number]) => boolean) => rows.filter(f).length;
+  const methodCount = (m: string) => onListNotAsked.filter((c) => (c.consentMethod || '') === m).length;
+  return {
+    welcomeActive: welcome.status === 'ACTIVE',
+    requested: rows.length,
+    onList: by((r) => r.status === 'SUBSCRIBED'),
+    noConsent: by((r) => r.status === 'NO_CONSENT'),
+    leftList: by((r) => ['UNSUBSCRIBED', 'COMPLAINED'].includes(r.status)),
+    badAddress: by((r) => r.status === 'BOUNCED'),
+    got: by((r) => r.fate === 'got'),
+    bounced: by((r) => r.fate === 'bounced'),
+    waiting: by((r) => r.fate === 'waiting'),
+    notGot: rows.filter((r) => r.fate === 'failed' || r.fate === 'missing')
+      .sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime())
+      .map((r) => ({ id: r.id, name: r.name, email: r.email, status: r.status, requestedAt: r.requestedAt, fate: r.fate, error: r.error, canSend: r.status === 'SUBSCRIBED' })),
+    subscribedTotal: subscribed.length,
+    subscribedNotAsked: { total: onListNotAsked.length, imported: methodCount('import'), manual: methodCount('manual'), other: onListNotAsked.length - methodCount('import') - methodCount('manual') },
+    rows,
+  };
+}
+
 export async function enqueueWelcome(contactId: string, email: string) {
   const welcome = await prisma.campaign.findFirst({ where: { kind: 'WELCOME', status: 'ACTIVE' } });
   if (!welcome) return;
