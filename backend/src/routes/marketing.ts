@@ -18,6 +18,7 @@ import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
   startCampaign, sameSubjectCampaigns, resumeCampaign, STOPPED, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
   guideAttachment,
+  guideRequestsSince, requestedAt, guideCheck, sendGuideAgain,
 } from '../services/marketing';
 
 const router = asyncRouter();
@@ -820,10 +821,10 @@ router.get('/live', async (_req, res) => {
   const [visits, joined, downloads, promos, waiting, subscribers] = await Promise.all([
     prisma.pageVisit.findMany({ where: { createdAt: { gte: since }, ...realPages }, select: { visitorId: true, createdAt: true } }),
     prisma.contact.findMany({
-      where: { createdAt: { gte: since }, consentMethod: { in: ['checkbox', 'form', 'email-request', 'email-request-no-list', 'email-reply'] } },
-      orderBy: { createdAt: 'desc' }, take: 200,
-      select: { id: true, name: true, email: true, source: true, status: true, consentMethod: true, createdAt: true },
-    }),
+      where: guideRequestsSince(since),
+      take: 2000,
+      select: { id: true, name: true, email: true, source: true, status: true, consentMethod: true, createdAt: true, guideRequestedAt: true },
+    }).then((rows) => rows.sort((a, b) => requestedAt(b).getTime() - requestedAt(a).getTime())),
     prisma.$queryRaw<{ at: Date }[]>`
       SELECT min("downloadedAt") AS at FROM "CampaignSend" WHERE "downloadedAt" IS NOT NULL GROUP BY "contactId" HAVING min("downloadedAt") >= ${since}`,
     prisma.promotion.findMany({ where: { date: { gte: new Date(now.getTime() - 14 * 24 * 3600_000) } }, orderBy: { date: 'desc' }, take: 6 }),
@@ -840,13 +841,13 @@ router.get('/live', async (_req, res) => {
     now,
     today: {
       visitors: new Set(visits.filter((v) => isToday(v.createdAt)).map((v) => v.visitorId)).size,
-      signups: joined.filter((c) => isToday(c.createdAt)).length,
+      signups: joined.filter((c) => isToday(requestedAt(c))).length,
       downloads: downloads.filter((d) => isToday(d.at)).length,
     },
     lastHour: new Set(visits.filter((v) => v.createdAt.getTime() > now.getTime() - 3600_000).map((v) => v.visitorId)).size,
-    lastHourSignups: joined.filter((c) => c.createdAt.getTime() > now.getTime() - 3600_000).length,
+    lastHourSignups: joined.filter((c) => requestedAt(c).getTime() > now.getTime() - 3600_000).length,
     latest: joined.slice(0, 12).map((c) => ({
-      id: c.id, name: c.name || c.email.split('@')[0], at: c.createdAt, source: where(c.source, c.consentMethod), onList: c.status === 'SUBSCRIBED',
+      id: c.id, name: c.name || c.email.split('@')[0], at: requestedAt(c), source: where(c.source, c.consentMethod), onList: c.status === 'SUBSCRIBED',
     })),
     promotions: promos.map((p) => ({ id: p.id, name: p.name, day: israelDay(p.date), ...stats.get(p.code)! })),
     waiting,
@@ -869,9 +870,9 @@ router.get('/tracking', async (req, res) => {
 
   const [visits, signups, welcomeRows, downloadRows, recent, people] = await Promise.all([
     prisma.pageVisit.findMany({ where: { createdAt: { gte: from }, ...realPages }, select: { visitorId: true, contactId: true, source: true, referrer: true, createdAt: true }, take: 50_000 }),
-    prisma.contact.findMany({ where: { createdAt: { gte: from }, consentMethod: { in: ['checkbox', 'form', 'email-request', 'email-request-no-list', 'email-reply'] } }, select: { id: true, createdAt: true, consentMethod: true, source: true } }),
-    prisma.$queryRaw<{ sent: number; opened: number }[]>`
-      SELECT count(*) FILTER (WHERE status IN ('SENT','DELIVERED','BOUNCED'))::int AS sent, count("openedAt")::int AS opened
+    prisma.contact.findMany({ where: guideRequestsSince(from), select: { id: true, createdAt: true, guideRequestedAt: true, consentMethod: true, source: true } }),
+    prisma.$queryRaw<{ bounced: number; opened: number }[]>`
+      SELECT count(*) FILTER (WHERE status = 'BOUNCED')::int AS bounced, count("openedAt")::int AS opened
       FROM "CampaignSend" WHERE "campaignId" = ${welcome.id} AND "createdAt" >= ${from}`,
     prisma.$queryRaw<{ downloaded: number }[]>`
       SELECT count(DISTINCT "contactId")::int AS downloaded FROM "CampaignSend" WHERE "downloadedAt" >= ${from}`,
@@ -897,12 +898,14 @@ router.get('/tracking', async (req, res) => {
       LIMIT 1000`,
   ]);
 
+  const check = await guideCheck();
+
   // Sources: unique visitors per channel, and how many signed up after arriving through it.
   const promos = await prisma.promotion.findMany({ select: { code: true, name: true, date: true } });
   const promoName = new Map(promos.map((p) => [p.code, p.name]));
   const label = (source: string | null, referrer: string | null) => (source && promoName.get(source.trim().toLowerCase())) || sourceLabel(source, referrer);
 
-  const signedUpAt = new Map(signups.map((s) => [s.id, s.createdAt.getTime()]));
+  const signedUpAt = new Map(signups.map((s) => [s.id, requestedAt(s).getTime()]));
   const bySource = new Map<string, { visitors: Set<string>; signups: Set<string> }>();
   for (const v of visits) {
     const label_ = label(v.source, v.referrer);
@@ -936,7 +939,7 @@ router.get('/tracking', async (req, res) => {
   };
   if (days) for (let t = Date.now(); t >= from.getTime() - 12 * 3600_000; t -= 24 * 3600_000) dayRow(israelDay(new Date(t)));
   for (const v of visits) dayRow(israelDay(v.createdAt)).visitors.add(v.visitorId);
-  for (const s of signups) dayRow(israelDay(s.createdAt)).signups++;
+  for (const s of signups) dayRow(israelDay(requestedAt(s))).signups++;
   for (const d of firstDownloads) dayRow(israelDay(d.at)).downloads++;
   const fromDay = israelDay(from);
   for (const p of promos) { const k = israelDay(p.date); if (k >= fromDay && k <= israelDay(new Date())) dayRow(k).promotions.push(p.name); }
@@ -952,7 +955,8 @@ router.get('/tracking', async (req, res) => {
       visitors: new Set(visits.map((v) => v.visitorId)).size,
       visits: visits.length,
       signups: signups.length,
-      guideSent: welcomeRows[0]?.sent ?? 0,
+      guideSent: check.rows.filter((r) => r.gotAt && r.gotAt >= from).length,
+      guideBounced: welcomeRows[0]?.bounced ?? 0,
       opened: welcomeRows[0]?.opened ?? 0,
       downloaded: downloadRows[0]?.downloaded ?? 0,
     },
@@ -961,6 +965,28 @@ router.get('/tracking', async (req, res) => {
     people,
     setup: { welcomeId: welcome.id, welcomeActive: welcome.status === 'ACTIVE', guideUrl: settings.guideUrl, guideName: settings.guideName },
   });
+});
+
+// Every guide request since the start, and whether the guide reached them: the numbers side by side.
+router.get('/guide-check', async (_req, res) => {
+  const { rows, ...rest } = await guideCheck();
+  res.json(rest);
+});
+
+// Sends the guide to people on the list who asked for it and never got it.
+router.post('/guide-check/send', async (req, res) => {
+  const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 200) : [];
+  const { notGot, welcomeActive } = await guideCheck();
+  if (!welcomeActive) return res.status(400).json({ error: 'המייל האוטומטי עם המדריך כבוי. צריך להפעיל אותו קודם.' });
+  if (!(await sendingDomainStatus()).ready) return res.status(400).json({ error: 'הדומיין לשליחה עוד לא מוכן' });
+  const allowed = notGot.filter((r) => r.canSend && ids.includes(r.id));
+  for (const r of allowed) {
+    // A welcome email that failed goes back to the queue; someone who never had one gets it now.
+    const retried = await prisma.campaignSend.updateMany({ where: { contactId: r.id, campaign: { kind: 'WELCOME' }, status: { in: ['FAILED', 'SKIPPED'] } }, data: { status: 'QUEUED', error: null } });
+    if (!retried.count) await sendGuideAgain(r.id).catch((e) => console.error('[GUIDE-CHECK]', e?.message || e));
+  }
+  setTimeout(() => void processQueue(), 500);
+  res.json({ sent: allowed.length });
 });
 
 router.post('/queue/run', async (_req, res) => {

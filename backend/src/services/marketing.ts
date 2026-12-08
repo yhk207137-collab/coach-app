@@ -419,6 +419,103 @@ export async function getWelcomeCampaign() {
   });
 }
 
+// People whose first request for the guide was since a time. A contact who was already in the system
+// (imported, added by hand) counts on their first request; asking again does not count twice.
+// Contacts from before guideRequestedAt existed fall back to when they were created.
+export const GUIDE_REQUEST_METHODS = ['checkbox', 'form', 'email-request', 'email-request-no-list', 'email-reply'];
+export const guideRequestsSince = (since: Date) => ({
+  OR: [{ guideRequestedAt: { gte: since } }, { guideRequestedAt: null, createdAt: { gte: since }, consentMethod: { in: GUIDE_REQUEST_METHODS } }],
+});
+export const requestedAt = (c: { createdAt: Date; guideRequestedAt: Date | null }) => c.guideRequestedAt ?? c.createdAt;
+
+// Someone who was already a contact asked for the guide: if they never got it, queue the welcome email;
+// if they did, send it again on the same tracked row, unless it went out in the last 10 minutes.
+export async function sendGuideAgain(contactId: string) {
+  const welcome = await prisma.campaign.findFirst({ where: { kind: 'WELCOME', status: 'ACTIVE' } });
+  if (!welcome || !(await sendingDomainStatus()).ready) return;
+  const contact = await prisma.contact.findUnique({ where: { id: contactId } });
+  if (!contact || contact.status !== 'SUBSCRIBED') return;
+  const send = await prisma.campaignSend.findUnique({ where: { campaignId_contactId: { campaignId: welcome.id, contactId } } });
+  if (!send) return enqueueWelcome(contactId, contact.email);
+  if (['QUEUED', 'SENDING'].includes(send.status)) return;
+  if (send.sentAt && Date.now() - send.sentAt.getTime() < 10 * 60_000) return;
+  const [settings, base] = await Promise.all([getMarketingSettings(), getBaseUrl()]);
+  const built = buildForSend(welcome, contact, send.id, welcome.baseUrl || base, settings);
+  const resendId = await sendEmail(contact.email, built.subject, built.html, await guideAttachment(settings), {
+    logAs: 'המדריך (ביקש שוב)',
+    logGroup: `campaign:${welcome.id}`,
+    fromName: welcome.fromName || settings.senderName,
+    replyTo: settings.replyTo || undefined,
+    text: built.text,
+    idempotencyKey: `again-${send.id}-${Math.floor(Date.now() / 600_000)}`,
+    headers: {
+      'List-Unsubscribe': `<${built.oneClickUrl}>${settings.replyTo ? `, <mailto:${settings.replyTo}?subject=unsubscribe>` : ''}`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  });
+  await prisma.campaignSend.update({
+    where: { id: send.id },
+    data: { status: 'SENT', sentAt: new Date(), resendId, error: null, statusCheckedAt: null },
+  });
+}
+
+// ── Guide check: who asked for the guide, and did they get it ───────────────
+// One person can get the guide two ways: the welcome email (tracked: opens, downloads) or, when they asked
+// by email, a direct reply (MailRequest 'sent'). Everyone counts once.
+
+export type GuideFate = 'got' | 'bounced' | 'waiting' | 'failed' | 'missing';
+
+export async function guideCheck() {
+  const welcome = await getWelcomeCampaign();
+  const [people, sends, mailed, subscribed] = await Promise.all([
+    prisma.contact.findMany({
+      where: guideRequestsSince(new Date(0)),
+      select: { id: true, name: true, email: true, status: true, consentMethod: true, source: true, createdAt: true, guideRequestedAt: true },
+    }),
+    prisma.campaignSend.findMany({ where: { campaignId: welcome.id }, select: { contactId: true, status: true, sentAt: true, error: true } }),
+    prisma.mailRequest.findMany({ where: { status: 'sent' }, select: { contactId: true, email: true, createdAt: true } }),
+    prisma.contact.findMany({ where: { status: 'SUBSCRIBED' }, select: { id: true, consentMethod: true } }),
+  ]);
+  // (Filtered here: SQL's NOT over empty fields would drop exactly the people this is looking for.)
+  const asked = new Set(people.map((p) => p.id));
+  const onListNotAsked = subscribed.filter((c) => !asked.has(c.id));
+  const sendOf = new Map(sends.map((s) => [s.contactId, s]));
+  const mailedAt = new Map<string, Date>();
+  for (const m of mailed) for (const k of [m.contactId, m.email.toLowerCase()]) if (k && !mailedAt.has(k)) mailedAt.set(k, m.createdAt);
+  const rows = people.map((c) => {
+    const send = sendOf.get(c.id);
+    const direct = mailedAt.get(c.id) || mailedAt.get(c.email.toLowerCase());
+    let fate: GuideFate;
+    let gotAt: Date | null = null;
+    if (send && ['SENT', 'DELIVERED'].includes(send.status)) { fate = 'got'; gotAt = send.sentAt; }
+    else if (direct) { fate = 'got'; gotAt = direct; }
+    else if (send?.status === 'BOUNCED') fate = 'bounced';
+    else if (send && ['QUEUED', 'SENDING'].includes(send.status)) fate = 'waiting';
+    else if (send) fate = 'failed';
+    else fate = 'missing';
+    return { ...c, requestedAt: requestedAt(c), fate, gotAt, error: send?.error || null, byMail: !!c.consentMethod?.startsWith('email-') };
+  });
+  const by = (f: (r: (typeof rows)[number]) => boolean) => rows.filter(f).length;
+  const methodCount = (m: string) => onListNotAsked.filter((c) => (c.consentMethod || '') === m).length;
+  return {
+    welcomeActive: welcome.status === 'ACTIVE',
+    requested: rows.length,
+    onList: by((r) => r.status === 'SUBSCRIBED'),
+    noConsent: by((r) => r.status === 'NO_CONSENT'),
+    leftList: by((r) => ['UNSUBSCRIBED', 'COMPLAINED'].includes(r.status)),
+    badAddress: by((r) => r.status === 'BOUNCED'),
+    got: by((r) => r.fate === 'got'),
+    bounced: by((r) => r.fate === 'bounced'),
+    waiting: by((r) => r.fate === 'waiting'),
+    notGot: rows.filter((r) => r.fate === 'failed' || r.fate === 'missing')
+      .sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime())
+      .map((r) => ({ id: r.id, name: r.name, email: r.email, status: r.status, requestedAt: r.requestedAt, fate: r.fate, error: r.error, canSend: r.status === 'SUBSCRIBED' })),
+    subscribedTotal: subscribed.length,
+    subscribedNotAsked: { total: onListNotAsked.length, imported: methodCount('import'), manual: methodCount('manual'), other: onListNotAsked.length - methodCount('import') - methodCount('manual') },
+    rows,
+  };
+}
+
 export async function enqueueWelcome(contactId: string, email: string) {
   const welcome = await prisma.campaign.findFirst({ where: { kind: 'WELCOME', status: 'ACTIVE' } });
   if (!welcome) return;

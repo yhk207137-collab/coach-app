@@ -2,6 +2,7 @@
 // emails. It sits behind a secret link (no login, no names, only three numbers).
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
+import { guideRequestsSince, requestedAt } from './marketing';
 
 const TOKEN_KEY = 'live_widget_token';
 const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -23,14 +24,14 @@ export async function widgetNumbers(now = new Date()) {
   const since = new Date(now.getTime() - 36 * 3600_000);
   const today = day(now);
   const [joined, downloads, opened] = await Promise.all([
-    prisma.contact.findMany({ where: { createdAt: { gte: since }, consentMethod: { in: ['checkbox', 'form', 'email-request', 'email-request-no-list', 'email-reply'] } }, select: { createdAt: true } }),
+    prisma.contact.findMany({ where: guideRequestsSince(since), select: { createdAt: true, guideRequestedAt: true } }),
     prisma.$queryRaw<{ at: Date }[]>`SELECT min("downloadedAt") AS at FROM "CampaignSend" WHERE "downloadedAt" IS NOT NULL GROUP BY "contactId" HAVING min("downloadedAt") >= ${since}`,
     prisma.$queryRaw<{ at: Date }[]>`
       SELECT min(s."openedAt") AS at FROM "CampaignSend" s JOIN "Campaign" c ON c.id = s."campaignId"
       WHERE c.kind = 'WELCOME' AND s."openedAt" IS NOT NULL GROUP BY s."contactId" HAVING min(s."openedAt") >= ${since}`,
   ]);
   return {
-    signups: joined.filter((c) => day(c.createdAt) === today).length,
+    signups: joined.filter((c) => day(requestedAt(c)) === today).length,
     downloads: downloads.filter((d) => day(d.at) === today).length,
     opened: opened.filter((d) => day(d.at) === today).length,
     at: now,

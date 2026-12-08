@@ -19,7 +19,7 @@ interface Person {
 interface TrackingData {
   days: number;
   daily: { day: string; visitors: number; signups: number; downloads: number; promotions: string[] }[];
-  funnel: { visitors: number; visits: number; signups: number; guideSent: number; opened: number; downloaded: number };
+  funnel: { visitors: number; visits: number; signups: number; guideSent: number; guideBounced?: number; opened: number; downloaded: number };
   sources: { source: string; visitors: number; signups: number }[];
   recent: { id: string; at: string; page: string; source: string; contact: { id: string; name: string | null; email: string } | null }[];
   people: Person[];
@@ -98,8 +98,8 @@ export default function TrackingPage() {
 
   const steps = [
     { label: 'נכנסו לדף הנחיתה', value: funnel.visitors, sub: `${funnel.visits} כניסות בסך הכל`, icon: Eye, color: 'bg-blue-100 text-blue-600' },
-    { label: 'נרשמו לקבלת המדריך', value: funnel.signups, sub: `${pct(funnel.signups, funnel.visitors)}% מהנכנסים`, icon: UserPlus, color: 'bg-sky-100 text-sky-600' },
-    { label: 'קיבלו את המדריך במייל', value: funnel.guideSent, sub: setup.welcomeActive ? `${pct(funnel.guideSent, funnel.signups)}% מהנרשמים` : 'המייל האוטומטי כבוי', icon: Send, color: 'bg-indigo-100 text-indigo-600' },
+    { label: 'ביקשו את המדריך', value: funnel.signups, sub: `${pct(funnel.signups, funnel.visitors)}% מהנכנסים`, icon: UserPlus, color: 'bg-sky-100 text-sky-600' },
+    { label: 'קיבלו את המדריך במייל', value: funnel.guideSent, sub: !setup.welcomeActive ? 'המייל האוטומטי כבוי' : funnel.guideBounced ? `${funnel.guideBounced} כתובות לא תקינות (המייל חזר)` : `${pct(funnel.guideSent, funnel.signups)}% מהנרשמים`, icon: Send, color: 'bg-indigo-100 text-indigo-600' },
     { label: 'פתחו את המייל', value: funnel.opened, sub: `${pct(funnel.opened, funnel.guideSent)}% ממי שקיבל`, icon: MailOpen, color: 'bg-emerald-100 text-emerald-600' },
     { label: 'הורידו את המדריך', value: funnel.downloaded, sub: `${pct(funnel.downloaded, funnel.guideSent)}% ממי שקיבל`, icon: FileDown, color: 'bg-primary-100 text-primary-700' },
   ];
@@ -119,6 +119,7 @@ export default function TrackingPage() {
         <div>
           <h1 className="page-title">מעקב</h1>
           <p className="page-subtitle">מי נכנס לדף הנחיתה, מי נרשם, מי פתח את המייל ומי הוריד את המדריך</p>
+          <p className="text-xs text-slate-400 mt-1">{days ? `המספרים הם של ${days} הימים האחרונים בלבד, ולכן משתנים כל יום. לסך הכל: "מההתחלה".` : 'כל המספרים מאז שהמערכת התחילה לעקוב.'}</p>
         </div>
         <div className="flex bg-slate-100 rounded-xl p-1 gap-1 self-start whitespace-nowrap">
           {PERIODS.map((p) => (
@@ -141,6 +142,8 @@ export default function TrackingPage() {
           </div>
         ))}
       </div>
+
+      <GuideCheckCard />
 
       <PromotionsCard />
 
@@ -322,6 +325,102 @@ export default function TrackingPage() {
       </p>
 
       {openId && <ContactDrawer id={openId} tags={(contactStats?.tags || []).map((t) => t.tag)} onClose={() => setOpenId(null)} onChanged={refresh} />}
+    </div>
+  );
+}
+
+interface GuideCheck {
+  welcomeActive: boolean;
+  requested: number; onList: number; noConsent: number; leftList: number; badAddress: number;
+  got: number; bounced: number; waiting: number;
+  notGot: { id: string; name: string | null; email: string; status: ContactStatus; requestedAt: string; fate: 'failed' | 'missing'; error: string | null; canSend: boolean }[];
+  subscribedTotal: number;
+  subscribedNotAsked: { total: number; imported: number; manual: number; other: number };
+}
+
+// All the numbers side by side, since the start: who asked for the guide, who is on the list, who got it,
+// and by name, who asked and did not get it.
+function GuideCheckCard() {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { data } = useQuery<GuideCheck>({ queryKey: ['guide-check'], queryFn: () => api.get('/marketing/guide-check').then((r) => r.data) });
+  if (!data) return null;
+  const sendable = data.notGot.filter((p) => p.canSend);
+  const send = async () => {
+    if (!confirm(`לשלוח את המדריך ל־${sendable.length} אנשים שביקשו ולא קיבלו?`)) return;
+    setBusy(true);
+    try {
+      const r = await api.post('/marketing/guide-check/send', { ids: sendable.map((p) => p.id) });
+      toast.success(`המדריך יוצא ל־${r.data.sent} אנשים`);
+      setTimeout(() => { qc.invalidateQueries({ queryKey: ['guide-check'] }); qc.invalidateQueries({ queryKey: ['marketing-tracking'] }); }, 4000);
+    } catch (e: any) { toast.error(e?.response?.data?.error || 'השליחה נכשלה'); }
+    finally { setBusy(false); }
+  };
+  const line = (label: string, value: number, note?: string, warn?: boolean) => (
+    <div className="flex items-baseline justify-between gap-3 py-1.5 border-b border-slate-50 last:border-0">
+      <span className="text-sm text-slate-600">{label}{note && <span className="block text-xs text-slate-400">{note}</span>}</span>
+      <b className={clsx('text-base', warn && value > 0 ? 'text-amber-600' : 'text-slate-900')}>{value}</b>
+    </div>
+  );
+  const problems = data.notGot.length + data.bounced;
+  return (
+    <div className="card">
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between gap-3 text-right">
+        <div>
+          <h3 className="font-semibold text-slate-900">בדיקת המספרים (מההתחלה)</h3>
+          <p className="text-xs text-slate-500">
+            {data.requested} ביקשו את המדריך · {data.got} קיבלו
+            {problems > 0 ? <span className="text-amber-600 font-medium"> · {data.notGot.length > 0 ? `${data.notGot.length} ביקשו ולא קיבלו` : ''}{data.notGot.length > 0 && data.bounced > 0 ? ' · ' : ''}{data.bounced > 0 ? `${data.bounced} כתובות שגויות` : ''}</span> : ' · כולם קיבלו'}
+          </p>
+        </div>
+        <ChevronLeft className={clsx('w-5 h-5 text-slate-400 transition-transform', open && '-rotate-90')} />
+      </button>
+      {open && (
+        <div className="mt-4 grid md:grid-cols-2 gap-6">
+          <div>
+            <p className="text-xs font-semibold text-slate-500 mb-1">מי ביקש את המדריך</p>
+            {line('ביקשו את המדריך', data.requested, 'בטופס או במייל, כל אדם פעם אחת')}
+            {line('מתוכם ברשימת הדיוור', data.onList)}
+            {line('מתוכם ביקשו במייל ולא אישרו דיוור', data.noConsent, 'קיבלו את המדריך, אבל לא נכנסים לרשימת הדיוור')}
+            {line('מתוכם הסירו את עצמם אחר כך', data.leftList)}
+            {line('מתוכם הכתובת לא תקינה', data.badAddress)}
+            <p className="text-xs font-semibold text-slate-500 mt-4 mb-1">האם קיבלו</p>
+            {line('קיבלו את המדריך', data.got, 'במייל האוטומטי או בתשובה לבקשה במייל')}
+            {line('ממתינים לשליחה', data.waiting)}
+            {line('המייל חזר (כתובת שגויה)', data.bounced, undefined, true)}
+            {line('ביקשו ולא קיבלו', data.notGot.length, undefined, true)}
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-slate-500 mb-1">רשימת הדיוור</p>
+            {line('רשומים פעילים ברשימה', data.subscribedTotal)}
+            {line('מתוכם ביקשו את המדריך', data.onList)}
+            {line('מתוכם לא ביקשו את המדריך', data.subscribedNotAsked.total,
+              [data.subscribedNotAsked.imported && `${data.subscribedNotAsked.imported} מייבוא קובץ`, data.subscribedNotAsked.manual && `${data.subscribedNotAsked.manual} נוספו ידנית`, data.subscribedNotAsked.other && `${data.subscribedNotAsked.other} בדרך אחרת`].filter(Boolean).join(' · ') || undefined)}
+            {data.notGot.length > 0 && (
+              <div className="mt-4">
+                <p className="text-xs font-semibold text-amber-700 mb-1">ביקשו ולא קיבלו</p>
+                <div className="max-h-56 overflow-y-auto space-y-1">
+                  {data.notGot.map((p) => (
+                    <div key={p.id} className="text-xs flex items-center justify-between gap-2 bg-amber-50 rounded-lg px-2 py-1.5">
+                      <span className="truncate">{p.name && <span className="block truncate">{p.name}</span>}<span className={clsx('block truncate', p.name && 'text-slate-400')} dir="ltr">{p.email}</span></span>
+                      <span className="text-slate-500 flex-shrink-0 text-left">
+                        {format(new Date(p.requestedAt), 'dd/MM HH:mm')}
+                        <span className="block">{p.fate === 'failed' ? 'השליחה נכשלה' : p.canSend ? 'לא נשלח' : CONTACT_STATUS[p.status].label}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {sendable.length > 0 && (
+                  <button onClick={send} disabled={busy} className="btn-primary w-full justify-center text-sm mt-2">
+                    {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} שליחת המדריך ל־{sendable.length} שלא קיבלו
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
