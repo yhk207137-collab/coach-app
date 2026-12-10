@@ -16,6 +16,27 @@ export const shortSubjectCode = (subject: string) => {
   return m ? { code: (m[1] || '').toLowerCase() || null } : null;
 };
 
+// The short link as a friendly Hebrew link, for pasting into an email or a forum post. Pasted as a real
+// link, the mail program keeps it clickable, so the whole subject (with the promotion code) goes out,
+// not just the address.
+export const GUIDE_LINK_LABEL = 'לקבלת המדריך במייל – לחצו כאן';
+export const GUIDE_LINK_NOTICE = 'בשליחת המייל תקבלו את המדריך ותצטרפו לרשימת התפוצה. אפשר להסיר בכל עת.';
+export const GUIDE_LINK_CONSENT = 'אני מבקש/ת את המדריך ומאשר/ת לקבל דיוור מיהושע כהן. ידוע לי שאפשר להסיר בכל עת.';
+const shortSubject = (code?: string | null) => `${GUIDE_MAIL_SHORT}${code ? `-${code}` : ''}`;
+export const shortGuideMailtoFull = (to: string, code?: string | null) =>
+  `${shortGuideMailto(to, code)}&body=${encodeURIComponent(`${GUIDE_LINK_CONSENT}\r\n\r\nשמי: `)}`;
+
+export function shortLinkHtml(to: string, code?: string | null) {
+  const font = 'font-family:Arial,Helvetica,sans-serif;line-height:1.5;';
+  return `<p dir="rtl" style="margin:0 0 6px;${font}font-size:16px;">למי שאין דפדפן: <a href="${esc(shortGuideMailtoFull(to, code))}" style="font-weight:700;color:#0A1E3C;">${GUIDE_LINK_LABEL}</a></p>` +
+    `<p dir="rtl" style="margin:0 0 6px;${font}font-size:14px;">ייפתח מייל מוכן, רק לשלוח. אם הקישור לא נפתח: שלחו מייל אל ${esc(to)} עם הנושא <b dir="ltr">${shortSubject(code)}</b></p>` +
+    `<p dir="rtl" style="margin:0;${font}font-size:13px;color:#64748b;">${GUIDE_LINK_NOTICE}</p>`;
+}
+
+// The same in plain text, for where the HTML can't be pasted.
+export const shortLinkText = (to: string, code?: string | null) =>
+  `למי שאין דפדפן: ${GUIDE_LINK_LABEL}\n${shortGuideMailto(to, code)}\nאם הקישור לא נפתח: שלחו מייל אל ${to} עם הנושא ${shortSubject(code)}\n${GUIDE_LINK_NOTICE}`;
+
 // The words both share, for the Gmail search.
 export const GUIDE_MAIL_SEARCH = 'בקשה לקבלת המדריך';
 export const GUIDE_MAIL_CONSENT = 'ומאשר/ת קבלת עדכונים במייל. אפשר להסיר בכל עת.';

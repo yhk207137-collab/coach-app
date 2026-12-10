@@ -12,7 +12,7 @@ import { sendEmail, sendingDomainStatus, EmailError, fromEmailAddress } from '..
 import { STARTERS, StarterKey } from '../services/emailStarters';
 import { gmailConnectUrl } from '../services/gmailInbox';
 import { widgetToken } from '../services/liveWidget';
-import { shortGuideMailto, GUIDE_MAIL_SHORT } from '../services/guideMailLink';
+import { shortGuideMailto, GUIDE_MAIL_SHORT, shortLinkHtml, shortLinkText } from '../services/guideMailLink';
 import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule, approveSuggestion, dismissSuggestion, noConsentCounts, askConsentFromRequesters, askConsentFromOne, noConsentPeople } from '../services/guideMail';
 import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
@@ -717,6 +717,7 @@ router.delete('/promotions/:id', async (req, res) => {
 const snippet = (to: string, code: string | null) => ({
   mailto: guideMailto(to, code), html: guideMailButtonHtml(to, code), text: guideMailText(to, code), preview: guideMailButtonPreview(to, code),
   short: shortGuideMailto(to, code),
+  linkHtml: shortLinkHtml(to, code), linkText: shortLinkText(to, code),
   shortText: `למי שאין דפדפן: לקבלת המדריך במייל לחצו כאן (ייפתח מייל מוכן, רק לשלוח):\n${shortGuideMailto(to, code)}\n\nאו שלחו מייל אל ${to} עם הנושא: ${GUIDE_MAIL_SHORT}${code ? `-${code}` : ''}\nהמדריך יגיע אליכם בתשובה. בשליחת המייל אתם מאשרים לקבל את המדריך ועדכונים במייל. אפשר להסיר בכל עת.`,
 });
 

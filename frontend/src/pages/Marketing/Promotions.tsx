@@ -25,6 +25,23 @@ async function copy(text: string, done = 'הקישור הועתק') {
   }
 }
 
+// Copies as a real link: pasted into Gmail or a forum editor it stays clickable, with the full subject.
+async function copyLink(html: string, text: string) {
+  try {
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+      })]);
+    } else {
+      await navigator.clipboard.writeText(text);
+    }
+    toast.success('הקישור הועתק. מדביקים אותו במייל או בפורום, והוא נשאר לחיץ');
+  } catch {
+    toast.error('לא הצלחתי להעתיק');
+  }
+}
+
 function PromotionModal({ promo, defaultUrl, onClose, onSaved }: { promo: Promotion | null; defaultUrl: string; onClose: () => void; onSaved: (p?: Promotion) => void }) {
   const [form, setForm] = useState({ name: promo?.name || '', date: promo?.day || today(), note: promo?.note || '', url: promo?.url || defaultUrl, code: promo?.code || '' });
   const [saving, setSaving] = useState(false);
@@ -209,7 +226,7 @@ export default function PromotionsCard() {
 
 // ---- Guide by email ----
 
-interface Snippet { mailto: string; html: string; text: string; preview: string; short: string; shortText: string }
+interface Snippet { mailto: string; html: string; text: string; preview: string; short: string; shortText: string; linkHtml: string; linkText: string }
 
 export function MailButtonModal({ code, name, onClose }: { code: string | null; name: string | null; onClose: () => void }) {
   const { data, isLoading, error } = useQuery<Snippet>({
@@ -235,7 +252,9 @@ export function MailButtonModal({ code, name, onClose }: { code: string | null; 
               <iframe title="תצוגה" srcDoc={data.preview} className="w-full h-36 bg-white" />
             </div>
             <div className="grid gap-2">
-              <button type="button" onClick={() => copy(data.shortText, 'ההודעה הועתקה')} className="btn-primary justify-center"><Copy className="w-4 h-4" /> העתקת הודעה מוכנה עם קישור קצר (לפורום / וואטסאפ)</button>
+              <button type="button" onClick={() => copyLink(data.linkHtml, data.linkText)} className="btn-primary justify-center"><Link2 className="w-4 h-4" /> העתקת קישור לחיץ (למייל / פורום)</button>
+              <div className="rounded-lg border border-slate-200 bg-white px-3 py-2" dangerouslySetInnerHTML={{ __html: data.linkHtml }} />
+              <button type="button" onClick={() => copy(data.shortText, 'ההודעה הועתקה')} className="btn-secondary justify-center"><Copy className="w-4 h-4" /> העתקת הודעה מוכנה עם קישור קצר (לוואטסאפ)</button>
               <p className="text-xs text-slate-500 -mt-1 px-1" dir="ltr">{data.short}</p>
               <button type="button" onClick={() => copy(data.html, 'קוד הכפתור הועתק')} className="btn-secondary justify-center"><Copy className="w-4 h-4" /> העתקת קוד הכפתור (HTML)</button>
               <button type="button" onClick={() => copy(data.mailto)} className="btn-secondary justify-center"><Link2 className="w-4 h-4" /> העתקת הקישור בלבד (לשים על כפתור קיים)</button>
