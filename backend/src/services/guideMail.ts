@@ -46,7 +46,7 @@ function parseName(body: string) {
   return n.length >= 2 && n.length <= 60 ? n : '';
 }
 
-const consentLine = (body: string) => body.split(/\r?\n/).find((l) => /(מסכים|מאשר|מאשרת|מאשר\/ת)\s+(לקבל|קבלת)\s+עדכונים/.test(l))?.trim().slice(0, 500) || '';
+const consentLine = (body: string) => body.split(/\r?\n/).find((l) => /(מסכים|מאשר|מאשרת|מאשר\/ת)\s+(לקבל|קבלת)\s+(עדכונים|דיוור)/.test(l))?.trim().slice(0, 500) || '';
 
 // What the person wrote above the quoted earlier mail in a reply.
 function ownText(body: string) {
