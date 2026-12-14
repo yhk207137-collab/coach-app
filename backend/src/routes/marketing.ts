@@ -12,6 +12,7 @@ import { sendEmail, sendingDomainStatus, EmailError, fromEmailAddress } from '..
 import { STARTERS, StarterKey } from '../services/emailStarters';
 import { gmailConnectUrl } from '../services/gmailInbox';
 import { widgetToken } from '../services/liveWidget';
+import { getAlertSettings } from '../services/alerts';
 import { shortGuideMailto, GUIDE_MAIL_SHORT, shortLinkHtml, shortLinkText } from '../services/guideMailLink';
 import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButtonHtml, guideMailText, guideMailButtonPreview, guideMailSchedule, approveSuggestion, dismissSuggestion, noConsentCounts, askConsentFromRequesters, askConsentFromOne, noConsentPeople } from '../services/guideMail';
 import {
@@ -750,6 +751,31 @@ router.get('/guide-mail/snippet', async (req, res) => {
   const code = String(req.query.code || '').toLowerCase();
   if (code && !(await prisma.promotion.findUnique({ where: { code } }))) return res.status(404).json({ error: 'הפרסום לא נמצא' });
   res.json(snippet(address, code || null));
+});
+
+// The button and the link by email to the owner, to forward as is: no copying, nothing lost on the way.
+router.post('/guide-mail/snippet/email', async (req: AuthRequest, res) => {
+  const { address } = await guideMailStatus();
+  if (!address) return res.status(400).json({ error: 'אין כתובת למענה בהגדרות הדיוור' });
+  const code = String(req.body?.code || '').toLowerCase();
+  const promo = code ? await prisma.promotion.findUnique({ where: { code } }) : null;
+  if (code && !promo) return res.status(404).json({ error: 'הפרסום לא נמצא' });
+  const { email: to } = await getAlertSettings();
+  if (!to) return res.status(400).json({ error: 'אין כתובת מייל להתראות בהגדרות' });
+  const s = snippet(address, code || null);
+  const font = 'font-family:Arial,Helvetica,sans-serif;';
+  const html = `<!doctype html><html lang="he" dir="rtl"><body style="margin:0;padding:20px;background:#ffffff;${font}">` +
+    `<p dir="rtl" style="margin:0 0 18px;${font}font-size:13px;color:#94a3b8;">להעביר הלאה (Forward). מה שמתחת לקו הוא מה שהקוראים יראו.${promo ? ` פרסום: ${promo.name.replace(/[<>&"]/g, '')}` : ''}</p>` +
+    `<hr style="border:0;border-top:1px solid #e2e8f0;margin:0 0 20px;">` +
+    `<div dir="rtl" style="margin:0 0 22px;">${s.html}</div>` +
+    `<div dir="rtl">${s.linkHtml}</div>` +
+    `</body></html>`;
+  try {
+    await sendEmail(to, `הכפתור "קבל את המדריך במייל"${promo ? ` – ${promo.name}` : ''} (להעברה הלאה)`, html, [], { text: `${s.text}\n\n${s.linkText}`, logAs: 'התראה אליך' });
+  } catch (e: any) {
+    return res.status(502).json({ error: `המייל לא נשלח: ${e?.message || e}` });
+  }
+  res.json({ ok: true, to });
 });
 
 // Connect the Gmail the requests arrive in.

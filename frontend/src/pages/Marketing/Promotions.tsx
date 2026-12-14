@@ -7,6 +7,7 @@ import { Megaphone, Plus, Copy, Loader2, X, Pencil, Trash2, Link2, MailPlus, Ale
 import clsx from 'clsx';
 import api from '../../services/api';
 import { pct } from './shared';
+import { copyText, copyRich } from '../../utils/clipboard';
 
 export interface Promotion {
   id: string; name: string; code: string; url: string; day: string; note: string | null; link: string;
@@ -17,29 +18,14 @@ const today = () => format(new Date(), 'yyyy-MM-dd');
 export const showDay = (d: string) => { const [y, m, dd] = d.split('-'); return `${+dd}/${+m}/${y}`; };
 
 async function copy(text: string, done = 'הקישור הועתק') {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(done);
-  } catch {
-    toast.error('לא הצלחתי להעתיק');
-  }
+  if (await copyText(text)) toast.success(done);
+  else toast.error('הדפדפן לא מאפשר להעתיק. אפשר "שליחה למייל שלי" ולהעביר את המייל הלאה', { duration: 7000 });
 }
 
 // Copies as a real link: pasted into Gmail or a forum editor it stays clickable, with the full subject.
 async function copyLink(html: string, text: string) {
-  try {
-    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-      await navigator.clipboard.write([new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-      })]);
-    } else {
-      await navigator.clipboard.writeText(text);
-    }
-    toast.success('הקישור הועתק. מדביקים אותו במייל או בפורום, והוא נשאר לחיץ');
-  } catch {
-    toast.error('לא הצלחתי להעתיק');
-  }
+  if (await copyRich(html, text)) toast.success('הקישור הועתק. מדביקים אותו במייל או בפורום, והוא נשאר לחיץ');
+  else toast.error('הדפדפן לא מאפשר להעתיק. אפשר "שליחה למייל שלי" ולהעביר את המייל הלאה', { duration: 7000 });
 }
 
 function PromotionModal({ promo, defaultUrl, onClose, onSaved }: { promo: Promotion | null; defaultUrl: string; onClose: () => void; onSaved: (p?: Promotion) => void }) {
@@ -233,6 +219,19 @@ export function MailButtonModal({ code, name, onClose }: { code: string | null; 
     queryKey: ['guide-mail-snippet', code],
     queryFn: () => api.get('/marketing/guide-mail/snippet', { params: { code: code || undefined } }).then((r) => r.data),
   });
+  const [mailing, setMailing] = useState(false);
+  // The button by email to the owner: forwarding that email passes the button on whole, with no copying.
+  const mailMe = async () => {
+    setMailing(true);
+    try {
+      const { data: r } = await api.post('/marketing/guide-mail/snippet/email', { code: code || undefined });
+      toast.success(`נשלח אל ${r.to}. פותחים את המייל ולוחצים "העבר" (Forward) למפרסם`, { duration: 7000 });
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || 'המייל לא נשלח', { duration: 7000 });
+    } finally {
+      setMailing(false);
+    }
+  };
   return createPortal(
     <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal-content max-w-xl">
@@ -252,7 +251,9 @@ export function MailButtonModal({ code, name, onClose }: { code: string | null; 
               <iframe title="תצוגה" srcDoc={data.preview} className="w-full h-36 bg-white" />
             </div>
             <div className="grid gap-2">
-              <button type="button" onClick={() => copyLink(data.linkHtml, data.linkText)} className="btn-primary justify-center"><Link2 className="w-4 h-4" /> העתקת קישור לחיץ (למייל / פורום)</button>
+              <button type="button" onClick={mailMe} disabled={mailing} className="btn-primary justify-center"><Mail className="w-4 h-4" /> {mailing ? 'שולח...' : 'שליחה למייל שלי (ומשם מעבירים הלאה)'}</button>
+              <p className="text-xs text-slate-500 -mt-1 px-1">הכי בטוח: מגיע אליך מייל עם הכפתור והקישור. לוחצים "העבר" (Forward) ושולחים למפרסם, והכפתור עובר שלם.</p>
+              <button type="button" onClick={() => copyLink(data.linkHtml, data.linkText)} className="btn-secondary justify-center"><Link2 className="w-4 h-4" /> העתקת קישור לחיץ (למייל / פורום)</button>
               <div className="rounded-lg border border-slate-200 bg-white px-3 py-2" dangerouslySetInnerHTML={{ __html: data.linkHtml }} />
               <button type="button" onClick={() => copy(data.shortText, 'ההודעה הועתקה')} className="btn-secondary justify-center"><Copy className="w-4 h-4" /> העתקת הודעה מוכנה עם קישור קצר (לוואטסאפ)</button>
               <p className="text-xs text-slate-500 -mt-1 px-1" dir="ltr">{data.short}</p>
