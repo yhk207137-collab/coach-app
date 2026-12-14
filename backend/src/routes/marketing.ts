@@ -639,21 +639,14 @@ function parseDay(v: unknown) {
 
 // Visitors who came through each code, and the people who signed up after arriving through it
 // (or whose sign-up itself carried the code), and how many of them downloaded the guide.
-// The guide-by-email link inside someone else's email: how many opened it (estimated readers, and all
-// opens) and how many asked for the guide by email from it. "" is the general link, without a promotion.
+// Someone else's email that carries the guide-by-email link: how many opened it (estimated readers, and all
+// opens). The rest of the way (visits, sign-ups, downloads) is counted by promoStats. "" is the general link.
 async function mailStats(codes: string[]) {
-  const out = new Map<string, { mailReaders: number; mailOpens: number; mailRequests: number }>();
-  for (const c of codes) out.set(c, { mailReaders: 0, mailOpens: 0, mailRequests: 0 });
+  const out = new Map<string, { mailReaders: number; mailOpens: number }>();
+  for (const c of codes) out.set(c, { mailReaders: 0, mailOpens: 0 });
   if (!codes.length) return out;
-  const [opens, requests] = await Promise.all([
-    prisma.mailOpen.groupBy({ by: ['code'], where: { code: { in: codes } }, _count: { _all: true }, _sum: { opens: true } }),
-    prisma.$queryRaw<{ code: string; n: number }[]>`
-      SELECT coalesce(lower(code), '') AS code, count(DISTINCT lower(email))::int AS n FROM "MailRequest"
-      WHERE coalesce(lower(code), '') = ANY(${codes}) AND status NOT IN ('ignored', 'skip', 'suggested', 'dismissed')
-      GROUP BY 1`,
-  ]);
+  const opens = await prisma.mailOpen.groupBy({ by: ['code'], where: { code: { in: codes } }, _count: { _all: true }, _sum: { opens: true } });
   for (const o of opens) Object.assign(out.get(o.code)!, { mailReaders: o._count._all, mailOpens: o._sum.opens || 0 });
-  for (const r of requests) out.get(r.code)!.mailRequests = r.n;
   return out;
 }
 

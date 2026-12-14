@@ -12,13 +12,9 @@ import { copyText, copyRich } from '../../utils/clipboard';
 export interface Promotion {
   id: string; name: string; code: string; url: string; day: string; note: string | null; link: string;
   visitors: number; signups: number; downloads: number;
-  // The guide-by-email link inside the publisher's email: estimated readers who opened it, all opens, requests by email.
-  mailReaders: number; mailOpens: number; mailRequests: number;
+  // The publisher's email that carries the link: estimated readers who opened it, and all opens.
+  mailReaders: number; mailOpens: number;
 }
-
-// "12 פתחו · 3 ביקשו (25%)": opens of the email that carries the link, and how many asked for the guide from it.
-const mailLine = (s: { mailReaders: number; mailRequests: number }) =>
-  `${s.mailReaders} פתחו · ${s.mailRequests} ביקשו${s.mailReaders > 0 ? ` (${pct(s.mailRequests, s.mailReaders)}%)` : ''}`;
 
 const today = () => format(new Date(), 'yyyy-MM-dd');
 export const showDay = (d: string) => { const [y, m, dd] = d.split('-'); return `${+dd}/${+m}/${y}`; };
@@ -167,10 +163,10 @@ export default function PromotionsCard() {
               <tr>
                 <th className="table-header">פרסום</th>
                 <th className="table-header w-24 hidden sm:table-cell">תאריך</th>
+                <th className="table-header w-28 hidden sm:table-cell whitespace-nowrap" title="כמה פתחו את המייל של המפרסם (נספר כשבמייל יש את הקישור 'אין לכם דפדפן?' שהועתק מכאן)">פתחו את המייל</th>
                 <th className="table-header w-24 hidden sm:table-cell">נכנסו</th>
                 <th className="table-header w-28 hidden sm:table-cell">נרשמו</th>
                 <th className="table-header w-28 hidden sm:table-cell">הורידו</th>
-                <th className="table-header w-44 hidden sm:table-cell whitespace-nowrap" title="מייל של המפרסם עם הקישור 'אין לכם דפדפן?': כמה פתחו אותו וכמה ביקשו ממנו את המדריך">מייל: פתחו / ביקשו</th>
                 <th className="table-header w-32"></th>
               </tr>
             </thead>
@@ -182,19 +178,14 @@ export default function PromotionsCard() {
                     <p className="text-xs text-slate-400 truncate max-w-[260px]" dir="ltr">{p.link.replace(/^https?:\/\//, '')}</p>
                     {p.note && <p className="text-xs text-slate-500 mt-0.5">{p.note}</p>}
                     <p className="sm:hidden mt-1.5 text-xs text-slate-600">
-                      {showDay(p.day)} · נכנסו <b className="text-slate-900">{p.visitors}</b> · נרשמו <b className="text-slate-900">{p.signups}</b> · הורידו <b className="text-slate-900">{p.downloads}</b>
+                      {showDay(p.day)}{p.mailReaders > 0 && <> · פתחו את המייל <b className="text-slate-900">{p.mailReaders}</b></>} · נכנסו <b className="text-slate-900">{p.visitors}</b> · נרשמו <b className="text-slate-900">{p.signups}</b> · הורידו <b className="text-slate-900">{p.downloads}</b>
                     </p>
-                    {(p.mailReaders > 0 || p.mailRequests > 0) && <p className="sm:hidden text-xs text-slate-600">מייל: {mailLine(p)}</p>}
                   </td>
                   <td className="table-cell text-sm whitespace-nowrap hidden sm:table-cell">{showDay(p.day)}</td>
-                  <td className="table-cell text-sm font-semibold hidden sm:table-cell">{p.visitors}</td>
+                  <td className="table-cell text-sm hidden sm:table-cell" title={`${p.mailOpens} פתיחות בסך הכל`}>{p.mailReaders > 0 ? p.mailReaders : <span className="text-slate-300">—</span>}</td>
+                  <td className="table-cell text-sm font-semibold hidden sm:table-cell">{p.visitors}{p.mailReaders > 0 && <span className="text-xs text-slate-400 font-normal"> ({pct(p.visitors, p.mailReaders)}%)</span>}</td>
                   <td className="table-cell text-sm hidden sm:table-cell">{p.signups}{p.visitors > 0 && <span className="text-xs text-slate-400"> ({pct(p.signups, p.visitors)}%)</span>}</td>
                   <td className="table-cell text-sm hidden sm:table-cell">{p.downloads}{p.signups > 0 && <span className="text-xs text-slate-400"> ({pct(p.downloads, p.signups)}%)</span>}</td>
-                  <td className="table-cell text-sm hidden sm:table-cell whitespace-nowrap" title={`${p.mailOpens} פתיחות בסך הכל`}>
-                    {p.mailReaders > 0 || p.mailRequests > 0
-                      ? <><b>{p.mailReaders}</b> / {p.mailRequests}{p.mailReaders > 0 && <span className="text-xs text-slate-400"> ({pct(p.mailRequests, p.mailReaders)}%)</span>}</>
-                      : <span className="text-slate-300">—</span>}
-                  </td>
                   <td className="table-cell">
                     <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1 justify-end">
                       <button onClick={() => copy(p.link)} className="btn-ghost text-xs px-2 py-1" title="העתקת הקישור"><Copy className="w-4 h-4" /> קישור</button>
@@ -257,7 +248,7 @@ export function MailButtonModal({ code, name, onClose }: { code: string | null; 
           <div className="space-y-4">
             <p className="text-sm text-slate-600">
               למפרסם או לפורום שמוציאים את המייל: שיוסיפו את הכפתור הזה מתחת לקישור. מי שאין לו דפדפן לוחץ, נפתח לו מייל מוכן, הוא שולח, והמערכת שולחת לו את המדריך אוטומטית.
-              {code ? ' הבקשות שיגיעו דרכו, וכמה פתחו את המייל, ייספרו בשורה של הפרסום הזה.' : ' כמה פתחו את המייל וכמה ביקשו ממנו יופיעו בכרטיס "המדריך במייל".'}
+              {code ? ' הבקשות שיגיעו דרכו, וכמה פתחו את המייל, ייספרו בשורה של הפרסום הזה.' : ' כמה פתחו את המייל יופיע בכרטיס "המדריך במייל".'}
             </p>
             <div className="rounded-xl border border-slate-200 overflow-hidden">
               <p className="text-xs text-slate-400 px-3 py-1.5 bg-slate-50 border-b border-slate-200">כך זה ייראה במייל</p>
@@ -290,7 +281,7 @@ interface GuideMailInfo {
   noConsent: { total: number; notAsked: number };
   waitingConsent: { id: string; name: string | null; email: string; createdAt: string; askedAt: string | null }[];
   suggestions: { id: string; email: string; name: string | null; subject: string | null; snippet: string | null; receivedAt: string }[];
-  mailStats: { mailReaders: number; mailOpens: number; mailRequests: number };
+  mailStats: { mailReaders: number; mailOpens: number };
 }
 
 const REQ_STATUS: Record<string, { label: string; cls: string }> = {
@@ -424,9 +415,9 @@ export function GuideMailCard() {
             </div>
           )}
           <p className="px-6 py-2 text-xs text-slate-500 border-b border-slate-100">{data.schedule.label} אפשר תמיד ללחוץ "בדיקה" כדי לטפל בבקשות מיד.</p>
-          {(data.mailStats.mailReaders > 0 || data.mailStats.mailRequests > 0) && (
+          {data.mailStats.mailReaders > 0 && (
             <p className="px-6 py-2 text-sm text-slate-700 border-b border-slate-100" title={`${data.mailStats.mailOpens} פתיחות בסך הכל`}>
-              הקישור הכללי (בלי פרסום) במיילים של אחרים: <b>{mailLine(data.mailStats)}</b>
+              מיילים של אחרים עם הקישור הכללי (בלי פרסום): <b>{data.mailStats.mailReaders}</b> פתחו
             </p>
           )}
           {data.noConsent.total > 0 && (
