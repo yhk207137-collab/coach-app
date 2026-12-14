@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
 import { asyncRouter } from '../lib/asyncRouter';
 import { normalizeEmail } from './marketing';
@@ -196,6 +197,24 @@ trackingRouter.get('/v.gif', async (req, res) => {
 });
 
 // Consult meeting emails: /cb/<booking id>/<warm|confirm|final>.gif
+// Opens of the guide-by-email link inside someone else's email: g.gif = the general link, p-<code>.gif = a promotion.
+trackingRouter.get('/m/:file', async (req, res) => {
+  sendPixel(res);
+  const m = String(req.params.file).toLowerCase().match(/^(?:g|p-([a-z0-9][a-z0-9-]{0,39}))\.gif$/);
+  if (!m) return;
+  const ua = String(req.get('user-agent') || '');
+  if (/bot|crawl|spider|headless|python|curl|wget/i.test(ua)) return;
+  const code = m[1] || '';
+  if (code && !(await prisma.promotion.findUnique({ where: { code }, select: { id: true } }))) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const key = crypto.createHash('sha256').update(`${req.ip}|${ua}|${day}`).digest('hex').slice(0, 24);
+  await prisma.mailOpen.upsert({
+    where: { code_key: { code, key } },
+    create: { code, key },
+    update: { opens: { increment: 1 }, lastAt: new Date() },
+  }).catch(() => {});
+});
+
 trackingRouter.get('/cb/:id/:file', async (req, res) => {
   sendPixel(res);
   await markOpened(req.params.id, req.params.file.replace(/\.gif$/, '')).catch(() => {});

@@ -639,6 +639,17 @@ function parseDay(v: unknown) {
 
 // Visitors who came through each code, and the people who signed up after arriving through it
 // (or whose sign-up itself carried the code), and how many of them downloaded the guide.
+// Someone else's email that carries the guide-by-email link: how many opened it (estimated readers, and all
+// opens). The rest of the way (visits, sign-ups, downloads) is counted by promoStats. "" is the general link.
+async function mailStats(codes: string[]) {
+  const out = new Map<string, { mailReaders: number; mailOpens: number }>();
+  for (const c of codes) out.set(c, { mailReaders: 0, mailOpens: 0 });
+  if (!codes.length) return out;
+  const opens = await prisma.mailOpen.groupBy({ by: ['code'], where: { code: { in: codes } }, _count: { _all: true }, _sum: { opens: true } });
+  for (const o of opens) Object.assign(out.get(o.code)!, { mailReaders: o._count._all, mailOpens: o._sum.opens || 0 });
+  return out;
+}
+
 async function promoStats(codes: string[]) {
   const out = new Map<string, { visitors: number; signups: number; downloads: number }>();
   if (!codes.length) return out;
@@ -666,10 +677,10 @@ async function promoStats(codes: string[]) {
 
 router.get('/promotions', async (_req, res) => {
   const [rows, defaultUrl] = await Promise.all([prisma.promotion.findMany({ orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] }), defaultLandingUrl()]);
-  const stats = await promoStats(rows.map((r) => r.code));
+  const [stats, mail] = await Promise.all([promoStats(rows.map((r) => r.code)), mailStats(rows.map((r) => r.code))]);
   res.json({
     defaultUrl,
-    promotions: rows.map((r) => ({ ...r, day: israelDay(r.date), link: promoLink(r.url, r.code), ...stats.get(r.code)! })),
+    promotions: rows.map((r) => ({ ...r, day: israelDay(r.date), link: promoLink(r.url, r.code), ...stats.get(r.code)!, ...mail.get(r.code)! })),
   });
 });
 
@@ -715,10 +726,16 @@ router.delete('/promotions/:id', async (req, res) => {
 
 // ---- Guide by email: a mailto button for people without a browser; requests are handled from Gmail ----
 
-const snippet = (to: string, code: string | null) => ({
-  mailto: guideMailto(to, code), html: guideMailButtonHtml(to, code), text: guideMailText(to, code), preview: guideMailButtonPreview(to, code),
+// The invisible image that counts opens of the email the link is pasted into (see /api/t/m).
+const openPixel = (base: string, code: string | null) =>
+  `<img src="${base}/api/t/m/${code ? `p-${code}` : 'g'}.gif" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;">`;
+
+// html and linkHtml carry the counting image, for pasting and forwarding; linkView and preview do not,
+// so the owner's own screen never counts as an open.
+const snippet = (to: string, code: string | null, base: string) => ({
+  mailto: guideMailto(to, code), html: guideMailButtonHtml(to, code) + openPixel(base, code), text: guideMailText(to, code), preview: guideMailButtonPreview(to, code),
   short: shortGuideMailto(to, code),
-  linkHtml: shortLinkHtml(to, code), linkText: shortLinkText(to, code),
+  linkHtml: shortLinkHtml(to, code) + openPixel(base, code), linkView: shortLinkHtml(to, code), linkText: shortLinkText(to, code),
   shortText: `למי שאין דפדפן: לקבלת המדריך במייל לחצו כאן (ייפתח מייל מוכן, רק לשלוח):\n${shortGuideMailto(to, code)}\n\nאו שלחו מייל אל ${to} עם הנושא: ${GUIDE_MAIL_SHORT}${code ? `-${code}` : ''}\nהמדריך יגיע אליכם בתשובה. בשליחת המייל אתם מאשרים לקבל את המדריך ועדכונים במייל. אפשר להסיר בכל עת.`,
 });
 
@@ -741,7 +758,8 @@ router.get('/guide-mail', async (_req, res) => {
     suggestions,
     noConsent,
     waitingConsent,
-    snippet: status.address ? snippet(status.address, null) : null,
+    snippet: status.address ? snippet(status.address, null, await getBaseUrl()) : null,
+    mailStats: (await mailStats([''])).get('')!,
   });
 });
 
@@ -750,7 +768,7 @@ router.get('/guide-mail/snippet', async (req, res) => {
   if (!address) return res.status(400).json({ error: 'אין כתובת למענה בהגדרות הדיוור' });
   const code = String(req.query.code || '').toLowerCase();
   if (code && !(await prisma.promotion.findUnique({ where: { code } }))) return res.status(404).json({ error: 'הפרסום לא נמצא' });
-  res.json(snippet(address, code || null));
+  res.json(snippet(address, code || null, await getBaseUrl()));
 });
 
 // The button and the link by email to the owner, to forward as is: no copying, nothing lost on the way.
@@ -762,7 +780,7 @@ router.post('/guide-mail/snippet/email', async (req: AuthRequest, res) => {
   if (code && !promo) return res.status(404).json({ error: 'הפרסום לא נמצא' });
   const { email: to } = await getAlertSettings();
   if (!to) return res.status(400).json({ error: 'אין כתובת מייל להתראות בהגדרות' });
-  const s = snippet(address, code || null);
+  const s = snippet(address, code || null, await getBaseUrl());
   const font = 'font-family:Arial,Helvetica,sans-serif;';
   const html = `<!doctype html><html lang="he" dir="rtl"><body style="margin:0;padding:20px;background:#ffffff;${font}">` +
     `<p dir="rtl" style="margin:0 0 18px;${font}font-size:13px;color:#94a3b8;">להעביר הלאה (Forward). מה שמתחת לקו הוא מה שהקוראים יראו.${promo ? ` פרסום: ${promo.name.replace(/[<>&"]/g, '')}` : ''}</p>` +

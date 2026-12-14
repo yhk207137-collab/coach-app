@@ -12,6 +12,8 @@ import { copyText, copyRich } from '../../utils/clipboard';
 export interface Promotion {
   id: string; name: string; code: string; url: string; day: string; note: string | null; link: string;
   visitors: number; signups: number; downloads: number;
+  // The publisher's email that carries the link: estimated readers who opened it, and all opens.
+  mailReaders: number; mailOpens: number;
 }
 
 const today = () => format(new Date(), 'yyyy-MM-dd');
@@ -161,6 +163,7 @@ export default function PromotionsCard() {
               <tr>
                 <th className="table-header">פרסום</th>
                 <th className="table-header w-24 hidden sm:table-cell">תאריך</th>
+                <th className="table-header w-28 hidden sm:table-cell whitespace-nowrap" title="כמה פתחו את המייל של המפרסם (נספר כשבמייל יש את הקישור 'אין לכם דפדפן?' שהועתק מכאן)">פתחו את המייל</th>
                 <th className="table-header w-24 hidden sm:table-cell">נכנסו</th>
                 <th className="table-header w-28 hidden sm:table-cell">נרשמו</th>
                 <th className="table-header w-28 hidden sm:table-cell">הורידו</th>
@@ -175,11 +178,12 @@ export default function PromotionsCard() {
                     <p className="text-xs text-slate-400 truncate max-w-[260px]" dir="ltr">{p.link.replace(/^https?:\/\//, '')}</p>
                     {p.note && <p className="text-xs text-slate-500 mt-0.5">{p.note}</p>}
                     <p className="sm:hidden mt-1.5 text-xs text-slate-600">
-                      {showDay(p.day)} · נכנסו <b className="text-slate-900">{p.visitors}</b> · נרשמו <b className="text-slate-900">{p.signups}</b> · הורידו <b className="text-slate-900">{p.downloads}</b>
+                      {showDay(p.day)}{p.mailReaders > 0 && <> · פתחו את המייל <b className="text-slate-900">{p.mailReaders}</b></>} · נכנסו <b className="text-slate-900">{p.visitors}</b> · נרשמו <b className="text-slate-900">{p.signups}</b> · הורידו <b className="text-slate-900">{p.downloads}</b>
                     </p>
                   </td>
                   <td className="table-cell text-sm whitespace-nowrap hidden sm:table-cell">{showDay(p.day)}</td>
-                  <td className="table-cell text-sm font-semibold hidden sm:table-cell">{p.visitors}</td>
+                  <td className="table-cell text-sm hidden sm:table-cell" title={`${p.mailOpens} פתיחות בסך הכל`}>{p.mailReaders > 0 ? p.mailReaders : <span className="text-slate-300">—</span>}</td>
+                  <td className="table-cell text-sm font-semibold hidden sm:table-cell">{p.visitors}{p.mailReaders > 0 && <span className="text-xs text-slate-400 font-normal"> ({pct(p.visitors, p.mailReaders)}%)</span>}</td>
                   <td className="table-cell text-sm hidden sm:table-cell">{p.signups}{p.visitors > 0 && <span className="text-xs text-slate-400"> ({pct(p.signups, p.visitors)}%)</span>}</td>
                   <td className="table-cell text-sm hidden sm:table-cell">{p.downloads}{p.signups > 0 && <span className="text-xs text-slate-400"> ({pct(p.downloads, p.signups)}%)</span>}</td>
                   <td className="table-cell">
@@ -212,7 +216,7 @@ export default function PromotionsCard() {
 
 // ---- Guide by email ----
 
-interface Snippet { mailto: string; html: string; text: string; preview: string; short: string; shortText: string; linkHtml: string; linkText: string }
+interface Snippet { mailto: string; html: string; text: string; preview: string; short: string; shortText: string; linkHtml: string; linkView: string; linkText: string }
 
 export function MailButtonModal({ code, name, onClose }: { code: string | null; name: string | null; onClose: () => void }) {
   const { data, isLoading, error } = useQuery<Snippet>({
@@ -244,7 +248,7 @@ export function MailButtonModal({ code, name, onClose }: { code: string | null; 
           <div className="space-y-4">
             <p className="text-sm text-slate-600">
               למפרסם או לפורום שמוציאים את המייל: שיוסיפו את הכפתור הזה מתחת לקישור. מי שאין לו דפדפן לוחץ, נפתח לו מייל מוכן, הוא שולח, והמערכת שולחת לו את המדריך אוטומטית.
-              {code && ' הבקשות שיגיעו דרכו ייספרו בשורה של הפרסום הזה.'}
+              {code ? ' הבקשות שיגיעו דרכו, וכמה פתחו את המייל, ייספרו בשורה של הפרסום הזה.' : ' כמה פתחו את המייל יופיע בכרטיס "המדריך במייל".'}
             </p>
             <div className="rounded-xl border border-slate-200 overflow-hidden">
               <p className="text-xs text-slate-400 px-3 py-1.5 bg-slate-50 border-b border-slate-200">כך זה ייראה במייל</p>
@@ -254,7 +258,7 @@ export function MailButtonModal({ code, name, onClose }: { code: string | null; 
               <button type="button" onClick={mailMe} disabled={mailing} className="btn-primary justify-center"><Mail className="w-4 h-4" /> {mailing ? 'שולח...' : 'שליחה למייל שלי (ומשם מעבירים הלאה)'}</button>
               <p className="text-xs text-slate-500 -mt-1 px-1">הכי בטוח: מגיע אליך מייל עם הכפתור והקישור. לוחצים "העבר" (Forward) ושולחים למפרסם, והכפתור עובר שלם.</p>
               <button type="button" onClick={() => copyLink(data.linkHtml, data.linkText)} className="btn-secondary justify-center"><Link2 className="w-4 h-4" /> העתקת קישור לחיץ (למייל / פורום)</button>
-              <div className="rounded-lg border border-slate-200 bg-white px-3 py-2" dangerouslySetInnerHTML={{ __html: data.linkHtml }} />
+              <div className="rounded-lg border border-slate-200 bg-white px-3 py-2" dangerouslySetInnerHTML={{ __html: data.linkView }} />
               <button type="button" onClick={() => copy(data.shortText, 'ההודעה הועתקה')} className="btn-secondary justify-center"><Copy className="w-4 h-4" /> העתקת הודעה מוכנה עם קישור קצר (לוואטסאפ)</button>
               <p className="text-xs text-slate-500 -mt-1 px-1" dir="ltr">{data.short}</p>
               <button type="button" onClick={() => copy(data.html, 'קוד הכפתור הועתק')} className="btn-secondary justify-center"><Copy className="w-4 h-4" /> העתקת קוד הכפתור (HTML)</button>
@@ -277,6 +281,7 @@ interface GuideMailInfo {
   noConsent: { total: number; notAsked: number };
   waitingConsent: { id: string; name: string | null; email: string; createdAt: string; askedAt: string | null }[];
   suggestions: { id: string; email: string; name: string | null; subject: string | null; snippet: string | null; receivedAt: string }[];
+  mailStats: { mailReaders: number; mailOpens: number };
 }
 
 const REQ_STATUS: Record<string, { label: string; cls: string }> = {
@@ -410,6 +415,11 @@ export function GuideMailCard() {
             </div>
           )}
           <p className="px-6 py-2 text-xs text-slate-500 border-b border-slate-100">{data.schedule.label} אפשר תמיד ללחוץ "בדיקה" כדי לטפל בבקשות מיד.</p>
+          {data.mailStats.mailReaders > 0 && (
+            <p className="px-6 py-2 text-sm text-slate-700 border-b border-slate-100" title={`${data.mailStats.mailOpens} פתיחות בסך הכל`}>
+              מיילים של אחרים עם הקישור הכללי (בלי פרסום): <b>{data.mailStats.mailReaders}</b> פתחו
+            </p>
+          )}
           {data.noConsent.total > 0 && (
             <div className="px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="flex-1 text-sm">

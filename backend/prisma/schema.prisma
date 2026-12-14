@@ -781,3 +781,17 @@ model Questionnaire {
 
   @@index([clientId])
 }
+
+// Opens of an email someone else sent (a publisher, a forum) that carries the "קבל את המדריך במייל" link.
+// The link brings an invisible image; each load is an open. There is no per-reader id in such an email,
+// so a reader is estimated by address + browser + day (a hash, nothing personal is kept).
+model MailOpen {
+  id      String   @id @default(cuid())
+  code    String // the promotion's code, or "" for the general link
+  key     String
+  opens   Int      @default(1)
+  firstAt DateTime @default(now())
+  lastAt  DateTime @default(now())
+
+  @@unique([code, key])
+}
