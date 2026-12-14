@@ -25,4 +25,5 @@ COPY --from=backend-builder /app/backend/dist ./dist
 COPY --from=frontend-builder /app/backend/public ./public
 COPY backend/package.json ./package.json
 COPY backend/prisma ./prisma
+COPY backend/assets ./assets
 CMD ["node", "dist/index.js"]

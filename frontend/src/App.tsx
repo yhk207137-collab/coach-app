@@ -36,6 +36,7 @@ import SentEmailsPage from './pages/Marketing/SentEmails';
 import AlertsPage from './pages/Alerts';
 import CampaignEditor from './pages/Marketing/Editor';
 import Unsubscribe from './pages/Unsubscribe';
+import FillQuestionnaire from './pages/Questionnaire/Fill';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user } = useAuthStore();
@@ -117,6 +118,7 @@ export default function App() {
 
         <Route path="/sign-contract/:id" element={<SignContract />} />
         <Route path="/review-quote/:id" element={<ReviewQuote />} />
+        <Route path="/q/:token" element={<FillQuestionnaire />} />
 
         <Route
           path="/portal"
