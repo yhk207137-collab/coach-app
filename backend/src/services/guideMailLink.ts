@@ -19,7 +19,7 @@ export const shortSubjectCode = (subject: string) => {
 // The short link as one friendly Hebrew link, for the end of an email or a forum post. Pasted as a real
 // link, the mail program keeps it clickable, so the whole subject (with the promotion code) goes out,
 // not just the address. The words "ועדכונים במייל" in the link itself are the consent to the mailing list.
-export const GUIDE_LINK_LABEL = 'לקבלת המדריך ועדכונים במייל – לחצו כאן';
+export const GUIDE_LINK_LABEL = 'אין לכם דפדפן? לקבלת המדריך ועדכונים במייל – לחצו כאן';
 export const GUIDE_LINK_NOTICE = 'בשליחת המייל תקבלו את המדריך ותצטרפו לרשימת התפוצה. אפשר להסיר בכל עת.';
 export const GUIDE_LINK_CONSENT = 'אני מבקש/ת את המדריך ומאשר/ת לקבל דיוור מיהושע כהן. ידוע לי שאפשר להסיר בכל עת.';
 export const shortGuideMailtoFull = (to: string, code?: string | null) =>
