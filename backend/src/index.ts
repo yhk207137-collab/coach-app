@@ -72,6 +72,7 @@ app.use('/api/public/consult', cors({ origin: true }), publicLimiter, consultPub
 app.use('/api/public/q', rateLimit({ windowMs: 15 * 60 * 1000, max: 900, standardHeaders: true, legacyHeaders: false }), questionnairePublicRouter);
 app.use('/api/public', cors({ origin: true }), publicLimiter, publicRouter);
 // Landing-page views; generous, since one person browsing loads it once per page.
+app.use('/api/t/m', rateLimit({ windowMs: 15 * 60 * 1000, max: 600, standardHeaders: true, legacyHeaders: false }));
 app.use('/api/t/v.gif', rateLimit({ windowMs: 15 * 60 * 1000, max: 1500, standardHeaders: true, legacyHeaders: false }));
 app.use('/api/t', trackingRouter);
 
