@@ -114,7 +114,11 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
             <button onClick={emailMe} disabled={!!busy} className="btn-secondary text-xs"><Mail className="w-3.5 h-3.5" /> {busy === 'me' ? 'שולח...' : 'למייל שלי'}</button>
           </>}
           {q && <>
-            <a href={waLink(client.phone, inviteText(client, q))} target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs"><MessageCircle className="w-3.5 h-3.5" /> {q.status === 'SUBMITTED' ? 'קישור בוואטסאפ' : 'שליחה בוואטסאפ'}</a>
+            <a href={waLink(client.phone, inviteText(client, q))} target="_blank" rel="noopener noreferrer"
+              title={client.phone ? `נפתחת שיחה עם ${client.phone} וההודעה כבר כתובה. נשאר ללחוץ שליחה.` : 'אין טלפון ללקוח: בוואטסאפ בוחרים למי לשלוח'}
+              className={q.status === 'SUBMITTED' ? 'btn-secondary text-xs' : 'btn text-xs bg-[#25D366] hover:bg-[#1ebe5b] text-white'}>
+              <MessageCircle className="w-3.5 h-3.5" /> {q.status === 'SUBMITTED' ? 'קישור בוואטסאפ' : client.phone ? 'שליחה בוואטסאפ' : 'שליחה בוואטסאפ (בחירת איש קשר)'}
+            </a>
             {client.email && <button onClick={emailClient} disabled={!!busy} className="btn-secondary text-xs"><Mail className="w-3.5 h-3.5" /> {busy === 'email' ? 'שולח...' : 'שליחה במייל ללקוח'}</button>}
             <button onClick={copyLink} className="btn-secondary text-xs"><Copy className="w-3.5 h-3.5" /> העתקת קישור</button>
             <button onClick={() => create(q.kind === 'business' ? 'nonprofit' : 'business')} disabled={!!busy} className="btn-ghost text-xs" title="שאלון מהסוג השני לאותו לקוח"><ClipboardList className="w-3.5 h-3.5" /> {q.kind === 'business' ? 'שאלון לעמותה' : 'שאלון לעסק'}</button>

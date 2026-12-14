@@ -132,6 +132,7 @@ export const inviteText = (def: QDef, firstName: string, link: string) =>
 export async function emailClient(id: string) {
   const q = await prisma.questionnaire.findUnique({ where: { id }, include: { client: true } });
   if (!q) throw new Error('not found');
+  if (!q.client.email) throw new Error('ללקוח אין מייל. אפשר לשלוח בוואטסאפ');
   const link = await questionnaireLink(q.token);
   const first = q.client.fullName.trim().split(/\s+/)[0];
   const def = defFor(q.kind);

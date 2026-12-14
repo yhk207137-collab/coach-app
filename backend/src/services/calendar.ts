@@ -98,7 +98,7 @@ export async function addToGoogleCalendar(meeting: any, client: any): Promise<st
       description: meeting.notes || '',
       start: { dateTime: startTime.toISOString(), timeZone: 'Asia/Jerusalem' },
       end: { dateTime: endTime.toISOString(), timeZone: 'Asia/Jerusalem' },
-      attendees: [{ email: client.email, displayName: client.fullName }],
+      ...(client.email ? { attendees: [{ email: client.email, displayName: client.fullName }] } : {}),
       reminders: {
         useDefault: false,
         overrides: [

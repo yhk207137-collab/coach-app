@@ -59,11 +59,13 @@ const cleanText = (v: unknown) => {
   return s || null;
 };
 
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+
 function clientData(body: any) {
   const fee = parseFloat(body.monthlyFee);
   return {
     fullName: String(body.fullName ?? '').trim(),
-    email: cleanEmail(body.email),
+    email: cleanEmail(body.email) || null,
     phone: cleanText(body.phone),
     businessName: cleanText(body.businessName),
     businessField: cleanText(body.businessField),
@@ -75,15 +77,26 @@ function clientData(body: any) {
   };
 }
 
+// A client needs a name and a way to reach them: a phone, an email, or both.
+function missing(data: ReturnType<typeof clientData>) {
+  if (!data.fullName) return 'חסר שם';
+  if (!data.email && !data.phone) return 'צריך טלפון או מייל';
+  if (data.email && !EMAIL_RE.test(data.email)) return 'כתובת המייל לא תקינה';
+  return null;
+}
+
 router.post('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
   try {
     const data = clientData(req.body);
-    if (!data.fullName || !data.email) return res.status(400).json({ error: 'שם ומייל הם שדות חובה' });
+    const problem = missing(data);
+    if (problem) return res.status(400).json({ error: problem });
 
     const client = await prisma.client.create({ data });
 
-    sendClientWelcomeEmail(client.email, client.fullName)
-      .catch((e) => console.error('[EMAIL] Client welcome failed:', e?.message || e));
+    if (client.email) {
+      sendClientWelcomeEmail(client.email, client.fullName)
+        .catch((e) => console.error('[EMAIL] Client welcome failed:', e?.message || e));
+    }
 
     res.status(201).json(client);
   } catch (err: any) {
@@ -96,7 +109,8 @@ router.post('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
 router.put('/:id', requireAuth, requireCoach, async (req: AuthRequest, res) => {
   try {
     const data = clientData(req.body);
-    if (!data.fullName || !data.email) return res.status(400).json({ error: 'שם ומייל הם שדות חובה' });
+    const problem = missing(data);
+    if (problem) return res.status(400).json({ error: problem });
     const client = await prisma.client.update({ where: { id: req.params.id }, data });
     res.json(client);
   } catch (err: any) {

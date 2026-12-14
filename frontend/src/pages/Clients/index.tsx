@@ -38,7 +38,8 @@ export default function ClientsPage() {
 
   const filtered = clients.filter(c =>
     c.fullName.toLowerCase().includes(search.toLowerCase()) ||
-    c.email.toLowerCase().includes(search.toLowerCase()) ||
+    (c.email || '').toLowerCase().includes(search.toLowerCase()) ||
+    (search.replace(/\D/g, '').length > 2 && (c.phone || '').replace(/\D/g, '').includes(search.replace(/\D/g, ''))) ||
     c.businessName?.toLowerCase().includes(search.toLowerCase())
   );
 
@@ -103,7 +104,7 @@ export default function ClientsPage() {
                       <div className="min-w-0">
                         <p className="font-medium text-slate-900">{client.fullName}</p>
                         <p className="text-xs text-slate-500 hidden sm:flex items-center gap-1">
-                          <Mail className="w-3 h-3" />{client.email}
+                          {client.email ? <><Mail className="w-3 h-3" />{client.email}</> : client.phone ? <><Phone className="w-3 h-3" /><span dir="ltr">{client.phone}</span></> : null}
                         </p>
                         {balanceOf(client) !== 0 && (
                           <p className={clsx('text-xs font-medium sm:hidden', balanceOf(client) > 0 ? 'text-red-600' : 'text-emerald-700')}>
