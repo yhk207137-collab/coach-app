@@ -7,7 +7,7 @@ import './questionnaire.css';
 
 export interface QItem { n: number; t: string; k?: 1; h?: string; nt?: string; o?: string[]; x?: string }
 export interface QPart { t: string; w: string; nt?: string; q: QItem[] }
-export interface QDefinition { title: string; subtitle: string; count: number; parts: QPart[] }
+export interface QDefinition { kind: 'business' | 'nonprofit'; label: string; title: string; subtitle: string; orgLabel: string; nameLabel: string; lead: string; bullets: string[]; count: number; parts: QPart[] }
 export type QAnswers = { biz: string; name: string; a: Record<string, string | boolean> };
 
 const PHONE = '972504167903';
@@ -26,7 +26,7 @@ export function answerOf(q: QItem, ans: QAnswers) {
 
 function buildText(def: QDefinition, ans: QAnswers) {
   let out = `${def.title}\n`;
-  if (ans.biz.trim()) out += `העסק: ${ans.biz.trim()}\n`;
+  if (ans.biz.trim()) out += `${def.orgLabel}: ${ans.biz.trim()}\n`;
   if (ans.name.trim()) out += `ממלא: ${ans.name.trim()}\n`;
   def.parts.forEach((s) => {
     const rows = s.q.map((q) => { const a = answerOf(q, ans); return a ? `${q.n}. ${short(q.t)}\n${a}\n` : ''; }).filter(Boolean);
@@ -93,7 +93,7 @@ export default function FillQuestionnaire() {
   const submit = async () => {
     if (busy || !def) return;
     if (!answered) { setMsg({ t: 'עוד לא מילאתם תשובות. אפשר להתחיל מהשאלות המסומנות.', c: 'err' }); return; }
-    if (!ans.biz.trim()) { setMsg({ t: 'חסר שם העסק או הארגון, בראש השאלון.', c: 'err' }); bizRef.current?.focus(); return; }
+    if (!ans.biz.trim()) { setMsg({ t: `חסר ${def.orgLabel}, בראש השאלון.`, c: 'err' }); bizRef.current?.focus(); return; }
     window.clearTimeout(timer.current);
     setBusy(true);
     setMsg({ t: 'התשובות נשלחות, זה לוקח כמה שניות.' });
@@ -140,19 +140,18 @@ export default function FillQuestionnaire() {
         </div>
 
         <div className="intro">
-          <p><b>שלום,</b><br />לפני שנפגש, ריכזתי כאן את הנושאים שנעבור עליהם בפגישה. המטרה היא להבין לעומק את העסק, את הקהל ואת מה שאתם רוצים להשיג, ומשם לבנות כיוון ברור לפרסום ולמיתוג.</p>
+          <p><b>שלום,</b><br />{def.lead}</p>
           <ul>
-            <li>אין תשובות נכונות או לא נכונות. משפט קצר מספיק.</li>
-            <li>אם משהו לא ידוע לכם, כתבו "לא יודע". גם זה מידע חשוב.</li>
-            <li>בכל מקום שכתוב "לקוחות" אפשר לקרוא גם תורמים, מתפללים, חברים או משתמשים, לפי מה שמתאים לכם.</li>
-            <li>השאלות שמסומנות <span className="key">שאלת מפתח</span> הן החשובות ביותר. אם הזמן קצר, תתחילו מהן.</li>
-            <li>התשובות נשמרות אוטומטית, אז אפשר לעצור ולחזור אחר כך מאותו קישור. בסוף שולחים בלחיצה אחת.</li>
+            {def.bullets.map((b, i) => {
+              const [before, after] = b.split('"שאלת מפתח"');
+              return <li key={i}>{after === undefined ? b : <>{before}<span className="key">שאלת מפתח</span>{after}</>}</li>;
+            })}
           </ul>
         </div>
 
         <div className="fields">
-          <div><label htmlFor="f_biz">שם העסק או הארגון</label><input ref={bizRef} type="text" id="f_biz" autoComplete="organization" value={ans.biz} onChange={(e) => setField('biz', e.target.value)} /></div>
-          <div><label htmlFor="f_name">ממלא השאלון ותפקידו</label><input type="text" id="f_name" autoComplete="name" value={ans.name} onChange={(e) => setField('name', e.target.value)} /></div>
+          <div><label htmlFor="f_biz">{def.orgLabel}</label><input ref={bizRef} type="text" id="f_biz" autoComplete="organization" value={ans.biz} onChange={(e) => setField('biz', e.target.value)} /></div>
+          <div><label htmlFor="f_name">{def.nameLabel}</label><input type="text" id="f_name" autoComplete="name" value={ans.name} onChange={(e) => setField('name', e.target.value)} /></div>
         </div>
 
         <nav className="nav" aria-label="חלקי השאלון">

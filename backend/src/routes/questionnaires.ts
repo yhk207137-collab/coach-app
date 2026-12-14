@@ -1,10 +1,9 @@
 import { prisma } from '../lib/prisma';
 import { asyncRouter } from '../lib/asyncRouter';
 import { requireAuth, requireCoach } from '../middleware/auth';
-import { INTRO_PARTS, INTRO_TITLE, INTRO_SUBTITLE, INTRO_COUNT } from '../data/introQuestionnaire';
+import { QUESTIONNAIRES, defFor, isKind } from '../data/introQuestionnaire';
 import { newToken, cleanAnswers, countAnswered, pdfFor, emailOwner, emailClient, questionnaireLink, inviteText, Answers } from '../services/questionnaire';
 
-const definition = { title: INTRO_TITLE, subtitle: INTRO_SUBTITLE, count: INTRO_COUNT, parts: INTRO_PARTS };
 
 const sendPdf = (res: any, file: { buffer: Buffer; filename: string }, inline: boolean) => {
   res.set('Content-Type', 'application/pdf');
@@ -18,30 +17,32 @@ const sendPdf = (res: any, file: { buffer: Buffer; filename: string }, inline: b
 const router = asyncRouter();
 router.use(requireAuth, requireCoach);
 
-router.get('/definition', (_req, res) => { res.json(definition); });
+router.get('/definitions', (_req, res) => { res.json(QUESTIONNAIRES); });
 
 router.get('/client/:clientId', async (req, res) => {
   const list = await prisma.questionnaire.findMany({ where: { clientId: req.params.clientId }, orderBy: { createdAt: 'desc' } });
-  const withLinks = await Promise.all(list.map(async (q) => ({ ...q, link: await questionnaireLink(q.token) })));
+  const withLinks = await Promise.all(list.map(async (q) => { const def = defFor(q.kind); return { ...q, kind: def.kind, label: def.label, count: def.count, link: await questionnaireLink(q.token) }; }));
   res.json(withLinks);
 });
 
-// A new link for the client (the previous unanswered one is reused, so a second click does not make two).
+// A new link for the client, for a business or a nonprofit (an unanswered one of the same kind is reused, so a second click does not make two).
 router.post('/', async (req, res) => {
   const clientId = String(req.body?.clientId || '');
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) return res.status(404).json({ error: 'לקוח לא נמצא' });
+  const kind = isKind(req.body?.kind) ? req.body.kind : 'business';
+  const def = defFor(kind);
   const fresh = req.body?.fresh === true;
-  let q = fresh ? null : await prisma.questionnaire.findFirst({ where: { clientId, status: { not: 'SUBMITTED' } }, orderBy: { createdAt: 'desc' } });
-  if (!q) q = await prisma.questionnaire.create({ data: { clientId, token: newToken() } });
+  let q = fresh ? null : await prisma.questionnaire.findFirst({ where: { clientId, kind, status: { not: 'SUBMITTED' } }, orderBy: { createdAt: 'desc' } });
+  if (!q) q = await prisma.questionnaire.create({ data: { clientId, kind, token: newToken() } });
   const link = await questionnaireLink(q.token);
-  res.json({ ...q, link, whatsappText: inviteText(client.fullName.trim().split(/\s+/)[0], link) });
+  res.json({ ...q, link, whatsappText: inviteText(def, client.fullName.trim().split(/\s+/)[0], link) });
 });
 
 router.get('/:id', async (req, res) => {
   const q = await prisma.questionnaire.findUnique({ where: { id: req.params.id }, include: { client: { select: { id: true, fullName: true, businessName: true } } } });
   if (!q) return res.status(404).json({ error: 'לא נמצא' });
-  res.json({ ...q, link: await questionnaireLink(q.token), definition });
+  res.json({ ...q, link: await questionnaireLink(q.token), definition: defFor(q.kind) });
 });
 
 router.post('/:id/email-client', async (req, res) => {
@@ -90,7 +91,7 @@ questionnairePublicRouter.get('/:token', async (req, res) => {
   const ans = (q.answers || {}) as Answers;
   res.set('Cache-Control', 'no-store');
   res.json({
-    definition,
+    definition: defFor(q.kind),
     answers: { biz: ans.biz || q.client.businessName || '', name: ans.name || q.client.fullName || '', a: ans.a || {} },
     submittedAt: q.submittedAt,
   });
@@ -100,16 +101,17 @@ questionnairePublicRouter.get('/:token', async (req, res) => {
 questionnairePublicRouter.put('/:token', async (req, res) => {
   const q = await byToken(req.params.token);
   if (!q) return res.status(404).json({ error: 'not-found' });
-  const ans = cleanAnswers(req.body);
-  await prisma.questionnaire.update({ where: { id: q.id }, data: { answers: ans as any, answered: countAnswered(ans) } });
+  const ans = cleanAnswers(defFor(q.kind), req.body);
+  await prisma.questionnaire.update({ where: { id: q.id }, data: { answers: ans as any, answered: countAnswered(defFor(q.kind), ans) } });
   res.json({ ok: true });
 });
 
 questionnairePublicRouter.post('/:token/submit', async (req, res) => {
   const q = await byToken(req.params.token);
   if (!q) return res.status(404).json({ error: 'not-found' });
-  const ans = cleanAnswers(req.body);
-  const answered = countAnswered(ans);
+  const def = defFor(q.kind);
+  const ans = cleanAnswers(def, req.body);
+  const answered = countAnswered(def, ans);
   if (!answered) return res.status(400).json({ error: 'empty' });
   if (!ans.biz) return res.status(400).json({ error: 'no-biz' });
   await prisma.questionnaire.update({ where: { id: q.id }, data: { answers: ans as any, answered, status: 'SUBMITTED', submittedAt: new Date() } });

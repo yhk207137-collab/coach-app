@@ -12,6 +12,9 @@ import { answerOf, QAnswers, QDefinition } from '../Questionnaire/Fill';
 
 interface Q {
   id: string;
+  kind: 'business' | 'nonprofit';
+  label: string;
+  count: number;
   status: 'SENT' | 'OPENED' | 'SUBMITTED';
   answered: number;
   link: string;
@@ -22,7 +25,6 @@ interface Q {
   createdAt: string;
 }
 
-const COUNT = 46;
 const when = (d?: string | null) => (d ? format(new Date(d), 'd/M/yyyy HH:mm') : '');
 
 function waLink(phone: string | null | undefined, text: string) {
@@ -31,8 +33,9 @@ function waLink(phone: string | null | undefined, text: string) {
   return digits.length >= 11 ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
-const inviteText = (client: Client, link: string) =>
-  `שלום ${client.fullName.trim().split(/\s+/)[0]},\nלפני פגישת האפיון שלנו, ריכזתי שאלון היכרות קצר על העסק, הקהל והמטרות. כך הפגישה תתחיל מנקודה מתקדמת.\nאפשר למלא בכמה פעמים, התשובות נשמרות.\n${link}`;
+const ABOUT = { business: 'שאלון היכרות קצר על העסק, הלקוחות והמטרות', nonprofit: 'שאלון היכרות קצר על העמותה, המוטבים, התורמים והמטרות' };
+const inviteText = (client: Client, q: Q) =>
+  `שלום ${client.fullName.trim().split(/\s+/)[0]},\nלפני פגישת האפיון שלנו, ריכזתי ${ABOUT[q.kind]}. כך הפגישה תתחיל מנקודה מתקדמת.\nאפשר למלא בכמה פעמים, התשובות נשמרות.\n${q.link}`;
 
 export default function IntroQuestionnaire({ client }: { client: Client }) {
   const qc = useQueryClient();
@@ -48,8 +51,8 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
     try { await fn(); } catch (e: any) { toast.error(e?.response?.data?.error || 'משהו השתבש'); } finally { setBusy(''); }
   };
 
-  const create = (fresh = false) => run('create', async () => {
-    await api.post('/questionnaires', { clientId: client.id, fresh });
+  const create = (kind: Q['kind'], fresh = false) => run('create', async () => {
+    await api.post('/questionnaires', { clientId: client.id, kind, fresh });
     await refresh();
     toast.success('הקישור מוכן. שלחו אותו ללקוח.');
   });
@@ -81,10 +84,10 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
   };
 
   const status = !q ? '' : q.status === 'SUBMITTED'
-    ? `התקבל ${when(q.submittedAt)} · ${q.answered} מתוך ${COUNT} תשובות`
+    ? `${q.label}: התקבל ${when(q.submittedAt)} · ${q.answered} מתוך ${q.count} תשובות`
     : q.status === 'OPENED'
-      ? `נפתח ${when(q.openedAt)}${q.answered ? ` · מולאו ${q.answered} מתוך ${COUNT} (עוד לא נשלח)` : ''}`
-      : `נוצר ${when(q.createdAt)} · עוד לא נפתח`;
+      ? `${q.label}: נפתח ${when(q.openedAt)}${q.answered ? ` · מולאו ${q.answered} מתוך ${q.count} (עוד לא נשלח)` : ''}`
+      : `${q.label}: נוצר ${when(q.createdAt)} · עוד לא נפתח`;
 
   return (
     <div className="card" data-intro-questionnaire>
@@ -94,26 +97,28 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
           <div>
             <h3 className="font-bold text-slate-900">שאלון היכרות לפני פגישת אפיון</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              {q ? status : '46 שאלות על העסק, הקהל והמטרות. הלקוח ממלא בקישור אישי, והתשובות מגיעות לכאן ולמייל שלך כ-PDF.'}
+              {q ? status : 'יש שני שאלונים: לעסק ולעמותה. הלקוח ממלא בקישור אישי, והתשובות מגיעות לכאן ולמייל שלך כ-PDF.'}
             </p>
             {q?.status === 'SUBMITTED' && q.emailError && <p className="text-xs text-red-600 mt-1">המייל אליך לא נשלח: {q.emailError}</p>}
           </div>
         </div>
 
         <div className="flex gap-2 flex-wrap">
-          {!q && (
-            <button onClick={() => create()} disabled={!!busy} className="btn-primary text-xs"><ClipboardList className="w-3.5 h-3.5" /> יצירת קישור לשאלון</button>
-          )}
+          {!q && <>
+            <button onClick={() => create('business')} disabled={!!busy} className="btn-primary text-xs"><ClipboardList className="w-3.5 h-3.5" /> שאלון לעסק</button>
+            <button onClick={() => create('nonprofit')} disabled={!!busy} className="btn-primary text-xs"><ClipboardList className="w-3.5 h-3.5" /> שאלון לעמותה</button>
+          </>}
           {q && q.status === 'SUBMITTED' && <>
             <button onClick={() => setViewing(q.id)} className="btn-primary text-xs"><Eye className="w-3.5 h-3.5" /> התשובות</button>
             <button onClick={pdf} disabled={!!busy} className="btn-secondary text-xs"><FileDown className="w-3.5 h-3.5" /> {busy === 'pdf' ? 'מכין...' : 'PDF'}</button>
             <button onClick={emailMe} disabled={!!busy} className="btn-secondary text-xs"><Mail className="w-3.5 h-3.5" /> {busy === 'me' ? 'שולח...' : 'למייל שלי'}</button>
           </>}
           {q && <>
-            <a href={waLink(client.phone, inviteText(client, q.link))} target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs"><MessageCircle className="w-3.5 h-3.5" /> {q.status === 'SUBMITTED' ? 'קישור בוואטסאפ' : 'שליחה בוואטסאפ'}</a>
+            <a href={waLink(client.phone, inviteText(client, q))} target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs"><MessageCircle className="w-3.5 h-3.5" /> {q.status === 'SUBMITTED' ? 'קישור בוואטסאפ' : 'שליחה בוואטסאפ'}</a>
             {client.email && <button onClick={emailClient} disabled={!!busy} className="btn-secondary text-xs"><Mail className="w-3.5 h-3.5" /> {busy === 'email' ? 'שולח...' : 'שליחה במייל ללקוח'}</button>}
             <button onClick={copyLink} className="btn-secondary text-xs"><Copy className="w-3.5 h-3.5" /> העתקת קישור</button>
-            {q.status === 'SUBMITTED' && <button onClick={() => create(true)} disabled={!!busy} className="btn-ghost text-xs" title="שאלון חדש וריק לאותו לקוח"><RefreshCw className="w-3.5 h-3.5" /> שאלון חדש</button>}
+            <button onClick={() => create(q.kind === 'business' ? 'nonprofit' : 'business')} disabled={!!busy} className="btn-ghost text-xs" title="שאלון מהסוג השני לאותו לקוח"><ClipboardList className="w-3.5 h-3.5" /> {q.kind === 'business' ? 'שאלון לעמותה' : 'שאלון לעסק'}</button>
+            {q.status === 'SUBMITTED' && <button onClick={() => create(q.kind, true)} disabled={!!busy} className="btn-ghost text-xs" title="שאלון חדש וריק מאותו סוג"><RefreshCw className="w-3.5 h-3.5" /> שאלון חדש</button>}
             <button onClick={remove} disabled={!!busy} className="btn-ghost text-xs text-red-500" title="מחיקת השאלון"><Trash2 className="w-3.5 h-3.5" /></button>
           </>}
         </div>
@@ -123,7 +128,7 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
           שאלונים קודמים:
           {list.slice(1).map((o) => (
             <button key={o.id} onClick={() => setViewing(o.id)} className="underline hover:text-slate-800">
-              {o.status === 'SUBMITTED' ? `התקבל ${when(o.submittedAt)}` : `נוצר ${when(o.createdAt)} (לא נשלח)`}
+              {o.label}: {o.status === 'SUBMITTED' ? `התקבל ${when(o.submittedAt)}` : `נוצר ${when(o.createdAt)} (לא נשלח)`}
             </button>
           ))}
         </div>
@@ -144,7 +149,7 @@ function AnswersModal({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="bg-white rounded-2xl w-full max-w-3xl my-8 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between p-5 border-b border-slate-100 sticky top-0 bg-white rounded-t-2xl">
           <div>
-            <h2 className="font-bold text-lg text-slate-900">שאלון היכרות{ans.biz ? `: ${ans.biz}` : ''}</h2>
+            <h2 className="font-bold text-lg text-slate-900">{data?.definition.title || 'שאלון היכרות'}{ans.biz ? `: ${ans.biz}` : ''}</h2>
             {data && <p className="text-xs text-slate-500 mt-0.5">{ans.name || data.client.fullName} · {data.answered} מתוך {data.definition.count} תשובות{data.submittedAt ? ` · ${when(data.submittedAt)}` : ''}</p>}
           </div>
           <button onClick={onClose} className="btn-ghost p-1.5" aria-label="סגירה"><X className="w-5 h-5" /></button>

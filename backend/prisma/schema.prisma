@@ -767,7 +767,7 @@ model Questionnaire {
   id          String              @id @default(cuid())
   clientId    String
   client      Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  kind        String              @default("intro")
+  kind        String              @default("business") // business | nonprofit
   token       String              @unique
   status      QuestionnaireStatus @default(SENT)
   answers     Json?
