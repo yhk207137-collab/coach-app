@@ -42,6 +42,7 @@ import settingsRoutes from './routes/settings';
 import leadRoutes from './routes/leads';
 import invoiceRoutes from './routes/invoices';
 import serviceRoutes from './routes/services';
+import questionnaireRoutes, { questionnairePublicRouter } from './routes/questionnaires';
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -63,6 +64,8 @@ const publicLimiter = rateLimit({
   skip: (req) => /^\/(un|re)subscribe\//.test(req.path),
 });
 app.use('/api/public/consult', cors({ origin: true }), publicLimiter, consultPublicRouter);
+// The intro questionnaire keeps answers as the client types: its own, roomier limit.
+app.use('/api/public/q', rateLimit({ windowMs: 15 * 60 * 1000, max: 900, standardHeaders: true, legacyHeaders: false }), questionnairePublicRouter);
 app.use('/api/public', cors({ origin: true }), publicLimiter, publicRouter);
 // Landing-page views; generous, since one person browsing loads it once per page.
 app.use('/api/t/v.gif', rateLimit({ windowMs: 15 * 60 * 1000, max: 1500, standardHeaders: true, legacyHeaders: false }));
@@ -145,6 +148,7 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/leads', leadRoutes);
 app.use('/api/invoices', invoiceRoutes);
 app.use('/api/services', serviceRoutes);
+app.use('/api/questionnaires', questionnaireRoutes);
 app.use('/api/marketing', marketingRoutes);
 app.use('/api/alerts', alertRoutes);
 app.use('/api/consults', consultRoutes);

@@ -22,6 +22,7 @@ import ClientMoney from '../Payments/ClientMoney';
 import AccountCheck from '../Payments/AccountCheck';
 import MeetingBilling, { ChargeBadge } from './MeetingBilling';
 import ClientMeetingsPrint from './ClientMeetingsPrint';
+import IntroQuestionnaire from './IntroQuestionnaire';
 import { useMutation } from '@tanstack/react-query';
 
 const statusLabel: Record<ClientStatus, string> = { ACTIVE: 'פעיל', FROZEN: 'מוקפא', ENDED: 'הסתיים' };
@@ -169,6 +170,8 @@ export default function ClientDetail() {
           </div>
         )}
       </div>
+
+      <IntroQuestionnaire client={client} />
 
       <ClientMoney client={client} onUpdated={invalidate} onShowAll={tab === 'payments' ? undefined : () => setTab('payments')} />
       <AccountCheck clientId={client.id} />

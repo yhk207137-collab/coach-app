@@ -71,29 +71,30 @@ model User {
 }
 
 model Client {
-  id            String       @id @default(cuid())
-  fullName      String
-  phone         String?
-  email         String       @unique
-  businessName  String?
-  businessField String?
-  startDate     DateTime     @default(now())
-  status        ClientStatus @default(ACTIVE)
-  clientType    ClientType   @default(SESSION)
-  monthlyFee    Float?
-  sessionPrice  Float?
-  notes         String?
-  user          User?
-  meetings      Meeting[]
-  tasks         Task[]
-  payments      Payment[]
-  documents     Document[]
-  quotes        Quote[]
-  projects      Project[]
-  contracts     Contract[]
-  invoices      Invoice[]
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  id             String          @id @default(cuid())
+  fullName       String
+  phone          String?
+  email          String          @unique
+  businessName   String?
+  businessField  String?
+  startDate      DateTime        @default(now())
+  status         ClientStatus    @default(ACTIVE)
+  clientType     ClientType      @default(SESSION)
+  monthlyFee     Float?
+  sessionPrice   Float?
+  notes          String?
+  user           User?
+  meetings       Meeting[]
+  tasks          Task[]
+  payments       Payment[]
+  documents      Document[]
+  quotes         Quote[]
+  projects       Project[]
+  contracts      Contract[]
+  invoices       Invoice[]
+  questionnaires Questionnaire[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 }
 
 model Meeting {
@@ -412,29 +413,29 @@ enum SendStatus {
 }
 
 model Contact {
-  id             String         @id @default(cuid())
-  email          String         @unique
-  name           String?
+  id               String         @id @default(cuid())
+  email            String         @unique
+  name             String?
   // How to address them in emails; when empty, the first word of the name
-  firstName      String?
-  phone          String?
-  status         ContactStatus  @default(SUBSCRIBED)
-  source         String?
-  tags           String[]       @default([])
-  notes          String?
-  consentAt      DateTime?
-  consentText    String?
-  consentPage    String?
-  consentIp      String?
-  consentMethod  String?
-  unsubscribedAt DateTime?
+  firstName        String?
+  phone            String?
+  status           ContactStatus  @default(SUBSCRIBED)
+  source           String?
+  tags             String[]       @default([])
+  notes            String?
+  consentAt        DateTime?
+  consentText      String?
+  consentPage      String?
+  consentIp        String?
+  consentMethod    String?
+  unsubscribedAt   DateTime?
   // The FIRST time they asked for the guide (the form or by email), also when they were already a contact
   guideRequestedAt DateTime?
-  unsubToken     String         @unique @default(cuid())
-  sends          CampaignSend[]
-  visits         PageVisit[]
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  unsubToken       String         @unique @default(cuid())
+  sends            CampaignSend[]
+  visits           PageVisit[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 }
 
 model Campaign {
@@ -458,26 +459,26 @@ model Campaign {
 }
 
 model CampaignSend {
-  id             String          @id @default(cuid())
-  campaignId     String
-  campaign       Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  contactId      String
-  contact        Contact         @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  email          String
-  status         SendStatus      @default(QUEUED)
-  resendId       String?
-  error          String?
-  sentAt         DateTime?
-  deliveredAt    DateTime?
+  id              String          @id @default(cuid())
+  campaignId      String
+  campaign        Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId       String
+  contact         Contact         @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  email           String
+  status          SendStatus      @default(QUEUED)
+  resendId        String?
+  error           String?
+  sentAt          DateTime?
+  deliveredAt     DateTime?
   statusCheckedAt DateTime?
-  openedAt       DateTime?
-  clickedAt      DateTime?
-  downloadedAt   DateTime?
-  unsubscribedAt DateTime?
-  opens          Int             @default(0)
-  clicks         Int             @default(0)
-  events         CampaignEvent[]
-  createdAt      DateTime        @default(now())
+  openedAt        DateTime?
+  clickedAt       DateTime?
+  downloadedAt    DateTime?
+  unsubscribedAt  DateTime?
+  opens           Int             @default(0)
+  clicks          Int             @default(0)
+  events          CampaignEvent[]
+  createdAt       DateTime        @default(now())
 
   @@unique([campaignId, contactId])
   @@index([status])
@@ -528,21 +529,21 @@ model Promotion {
 // A request for the guide that arrived by email (the "קבל את המדריך במייל" button opens a ready
 // email to the owner's address). gmailId keeps each message handled once.
 model MailRequest {
-  id         String   @id @default(cuid())
-  gmailId    String   @unique
-  email      String
-  name       String?
-  code       String?
-  consent    Boolean  @default(false)
-  status     String // queued | sent | duplicate | ignored | failed | consent | suggested | dismissed | skip
-  note       String?
-  contactId  String?
-  receivedAt DateTime
+  id          String   @id @default(cuid())
+  gmailId     String   @unique
+  email       String
+  name        String?
+  code        String?
+  consent     Boolean  @default(false)
+  status      String // queued | sent | duplicate | ignored | failed | consent | suggested | dismissed | skip
+  note        String?
+  contactId   String?
+  receivedAt  DateTime
   // For mails written freely ("please send me the guide"): kept for the owner to approve or dismiss.
   subject     String?
   snippet     String?
   consentText String?
-  createdAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
 
   @@index([email])
   @@index([createdAt])
@@ -604,38 +605,38 @@ enum ConsultStatus {
 }
 
 model ConsultBooking {
-  id            String        @id @default(cuid())
-  leadId        String
-  lead          Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  name          String
-  phone         String
-  email         String
-  org           String
-  role          String? // their role in the nonprofit
-  about         String? // optional background they wrote about the nonprofit
-  start         DateTime
-  duration      Int           @default(40)
-  status        ConsultStatus @default(BOOKED)
-  token         String        @unique @default(cuid())
-  googleEventId String?
-  meetLink      String?
-  source        String?
-  visitorId     String? // the browser id of the consult pages, so their visits show who booked
+  id              String        @id @default(cuid())
+  leadId          String
+  lead            Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  name            String
+  phone           String
+  email           String
+  org             String
+  role            String? // their role in the nonprofit
+  about           String? // optional background they wrote about the nonprofit
+  start           DateTime
+  duration        Int           @default(40)
+  status          ConsultStatus @default(BOOKED)
+  token           String        @unique @default(cuid())
+  googleEventId   String?
+  meetLink        String?
+  source          String?
+  visitorId       String? // the browser id of the consult pages, so their visits show who booked
   // When each step of the reminder sequence went out (null = not yet)
-  warmSentAt    DateTime?
-  confirmSentAt DateTime?
-  finalSentAt   DateTime?
-  noReplyAt     DateTime?
-  confirmedAt   DateTime?
-  canceledAt    DateTime?
-  rescheduledAt DateTime?
+  warmSentAt      DateTime?
+  confirmSentAt   DateTime?
+  finalSentAt     DateTime?
+  noReplyAt       DateTime?
+  confirmedAt     DateTime?
+  canceledAt      DateTime?
+  rescheduledAt   DateTime?
   // When they first opened each email (an image in the email loads), and opened the page to move or cancel
   warmOpenedAt    DateTime?
   confirmOpenedAt DateTime?
   finalOpenedAt   DateTime?
   manageViewedAt  DateTime?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   @@index([start])
   @@index([phone])
@@ -715,7 +716,7 @@ model SentEmail {
   to         String
   subject    String
   html       String
-  kind       String   // פגישת הקפצה / דיוור / התראה אליך / ...
+  kind       String // פגישת הקפצה / דיוור / התראה אליך / ...
   ok         Boolean  @default(true)
   error      String?
   providerId String?
@@ -752,4 +753,31 @@ model SocialPost {
   updatedAt DateTime       @updatedAt
 
   @@index([day])
+}
+
+// ── Intro questionnaire sent to a client before the characterization meeting ──
+// The client opens /q/<token>, answers (kept as they type), and sends. Answers: { biz, name, a: { "q1": "...", "q6_0": true, ... } }
+enum QuestionnaireStatus {
+  SENT
+  OPENED
+  SUBMITTED
+}
+
+model Questionnaire {
+  id          String              @id @default(cuid())
+  clientId    String
+  client      Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  kind        String              @default("intro")
+  token       String              @unique
+  status      QuestionnaireStatus @default(SENT)
+  answers     Json?
+  answered    Int                 @default(0)
+  openedAt    DateTime?
+  submittedAt DateTime?
+  emailedAt   DateTime?
+  emailError  String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([clientId])
 }
