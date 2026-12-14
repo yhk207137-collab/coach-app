@@ -10,8 +10,8 @@ export interface QPart { t: string; w: string; nt?: string; q: QItem[] }
 export interface QDefinition { title: string; subtitle: string; count: number; parts: QPart[] }
 export type QAnswers = { biz: string; name: string; a: Record<string, string | boolean> };
 
-const PHONE = '972548152134';
-const PHONE_SHOWN = '054-815-2134';
+const PHONE = '972504167903';
+const PHONE_SHOWN = '050-4167903';
 const BASE = (import.meta.env.VITE_API_URL || '/api') + '/public/q';
 
 const short = (t: string) => { const i = t.indexOf('?'); return i > 0 ? t.slice(0, i + 1) : t; };
@@ -39,7 +39,7 @@ const Key = ({ k }: { k?: 1 }) => (k ? <> <span className="key">שאלת מפת�
 
 export default function FillQuestionnaire() {
   const { token = '' } = useParams();
-  const storeKey = `point-brief-${token}`;
+  const storeKey = `intro-brief-${token}`;
   const [def, setDef] = useState<QDefinition | null>(null);
   const [ans, setAns] = useState<QAnswers>({ biz: '', name: '', a: {} });
   const [state, setState] = useState<'loading' | 'missing' | 'ready'>('loading');
@@ -125,8 +125,11 @@ export default function FillQuestionnaire() {
   return (
     <div className="qn" dir="rtl" lang="he">
       <header className="top"><div className="in">
-        <h1>{def.title}</h1>
-        <p>{def.subtitle}</p>
+        <div>
+          <h1>{def.title}</h1>
+          <p>{def.subtitle}</p>
+        </div>
+        <img className="mark" src="/brand/mark-light.png" alt="" />
       </div></header>
 
       <main className="sheet">
@@ -209,7 +212,8 @@ export default function FillQuestionnaire() {
         </div>
 
         <footer className="foot">
-          <img src="/brand/point-footer.png" alt={`פוינט. התוכן שלך, קופי. ${PHONE_SHOWN}`} />
+          <img src="/brand/logo.png" alt="יהושע כהן, אסטרטגיה וליווי לעמותות" />
+          <p dir="ltr">{PHONE_SHOWN}</p>
           <p>תודה. מה שלא ברור או לא ידוע, נשלים יחד בפגישה.</p>
         </footer>
       </main>

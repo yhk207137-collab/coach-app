@@ -90,7 +90,7 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
     <div className="card" data-intro-questionnaire>
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center"><ClipboardList className="w-5 h-5" /></div>
+          <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center"><ClipboardList className="w-5 h-5" /></div>
           <div>
             <h3 className="font-bold text-slate-900">שאלון היכרות לפני פגישת אפיון</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -155,13 +155,13 @@ function AnswersModal({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="p-5 space-y-6">
             {data.definition.parts.map((p) => (
               <div key={p.t}>
-                <h3 className="font-bold text-emerald-700 border-b border-emerald-100 pb-1 mb-3">{p.t}</h3>
+                <h3 className="font-bold text-primary-700 border-b border-primary-100 pb-1 mb-3">{p.t}</h3>
                 <div className="space-y-4">
                   {p.q.map((it) => {
                     const a = answerOf(it, ans);
                     return (
                       <div key={it.n}>
-                        <p className="text-sm font-semibold text-slate-800">{it.n}. {it.t}{it.k ? <span className="badge bg-emerald-50 text-emerald-700 mr-2">שאלת מפתח</span> : null}</p>
+                        <p className="text-sm font-semibold text-slate-800">{it.n}. {it.t}{it.k ? <span className="badge bg-primary-50 text-primary-700 mr-2">שאלת מפתח</span> : null}</p>
                         <p className={a ? 'text-sm text-slate-700 whitespace-pre-wrap mt-1' : 'text-sm text-slate-300 mt-1'}>{a || 'לא נענה'}</p>
                       </div>
                     );
