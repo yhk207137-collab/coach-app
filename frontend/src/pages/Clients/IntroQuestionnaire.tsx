@@ -48,7 +48,7 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
 
   const run = async (name: string, fn: () => Promise<unknown>) => {
     setBusy(name);
-    try { await fn(); } catch (e: any) { toast.error(e?.response?.data?.error || 'משהו השתבש'); } finally { setBusy(''); }
+    try { await fn(); } catch (e: any) { toast.error(e?.response?.data?.error || 'משהו השתבש', { duration: 8000 }); } finally { setBusy(''); }
   };
 
   const create = (kind: Q['kind'], fresh = false) => run('create', async () => {
@@ -60,6 +60,8 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
     try { await navigator.clipboard.writeText(q.link); toast.success('הקישור הועתק'); }
     catch { window.prompt('העתיקו את הקישור:', q.link); }
   };
+  // Opens the owner's own email app with the message written: works even when the system cannot send mail.
+  const mailto = (x: Q) => `mailto:${client.email ? encodeURIComponent(client.email) : ''}?subject=${encodeURIComponent(x.kind === 'nonprofit' ? 'שאלון היכרות לעמותה' : 'שאלון היכרות לעסק')}&body=${encodeURIComponent(inviteText(client, x).replace(x.link, `\n${x.link}\n`))}`;
   const emailClient = () => run('email', async () => {
     await api.post(`/questionnaires/${q.id}/email-client`);
     toast.success(`השאלון נשלח למייל ${client.email}`);
@@ -114,8 +116,13 @@ export default function IntroQuestionnaire({ client }: { client: Client }) {
             <button onClick={emailMe} disabled={!!busy} className="btn-secondary text-xs"><Mail className="w-3.5 h-3.5" /> {busy === 'me' ? 'שולח...' : 'למייל שלי'}</button>
           </>}
           {q && <>
-            <a href={waLink(client.phone, inviteText(client, q))} target="_blank" rel="noopener noreferrer" className="btn-secondary text-xs"><MessageCircle className="w-3.5 h-3.5" /> {q.status === 'SUBMITTED' ? 'קישור בוואטסאפ' : 'שליחה בוואטסאפ'}</a>
-            {client.email && <button onClick={emailClient} disabled={!!busy} className="btn-secondary text-xs"><Mail className="w-3.5 h-3.5" /> {busy === 'email' ? 'שולח...' : 'שליחה במייל ללקוח'}</button>}
+            <a href={waLink(client.phone, inviteText(client, q))} target="_blank" rel="noopener noreferrer"
+              title={client.phone ? `נפתחת שיחה עם ${client.phone} וההודעה כבר כתובה. נשאר ללחוץ שליחה.` : 'אין טלפון ללקוח: בוואטסאפ בוחרים למי לשלוח'}
+              className={q.status === 'SUBMITTED' ? 'btn-secondary text-xs' : 'btn text-xs bg-[#25D366] hover:bg-[#1ebe5b] text-white'}>
+              <MessageCircle className="w-3.5 h-3.5" /> {q.status === 'SUBMITTED' ? 'קישור בוואטסאפ' : client.phone ? 'שליחה בוואטסאפ' : 'שליחה בוואטסאפ (בחירת איש קשר)'}
+            </a>
+            <a href={mailto(q)} className="btn-secondary text-xs" title="נפתח המייל שלך עם ההודעה והקישור כבר כתובים"><Mail className="w-3.5 h-3.5" /> מהמייל שלי</a>
+            {client.email && <button onClick={emailClient} disabled={!!busy} className="btn-secondary text-xs" title={`המערכת שולחת ל-${client.email} מייל מעוצב עם כפתור לשאלון`}><Mail className="w-3.5 h-3.5" /> {busy === 'email' ? 'שולח...' : 'שליחה מהמערכת'}</button>}
             <button onClick={copyLink} className="btn-secondary text-xs"><Copy className="w-3.5 h-3.5" /> העתקת קישור</button>
             <button onClick={() => create(q.kind === 'business' ? 'nonprofit' : 'business')} disabled={!!busy} className="btn-ghost text-xs" title="שאלון מהסוג השני לאותו לקוח"><ClipboardList className="w-3.5 h-3.5" /> {q.kind === 'business' ? 'שאלון לעמותה' : 'שאלון לעסק'}</button>
             {q.status === 'SUBMITTED' && <button onClick={() => create(q.kind, true)} disabled={!!busy} className="btn-ghost text-xs" title="שאלון חדש וריק מאותו סוג"><RefreshCw className="w-3.5 h-3.5" /> שאלון חדש</button>}

@@ -71,7 +71,7 @@ router.post('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
     } catch (e) { console.error('Google Calendar failed:', e); }
 
     // A meeting typed in after the fact is a record, not an appointment to confirm.
-    if (meeting.date > new Date()) {
+    if (meeting.date > new Date() && client.email) {
       sendMeetingConfirmation(client.email, client.fullName, meeting)
         .catch((e) => console.error('[EMAIL] Meeting confirmation failed:', e?.message || e));
     }

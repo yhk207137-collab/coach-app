@@ -8,6 +8,7 @@ import {
   Eye, UserPlus, Send, MailOpen, FileDown, Loader2, Search, Upload, Copy, ExternalLink, AlertTriangle, ChevronLeft, FileText,
 } from 'lucide-react';
 import api from '../../services/api';
+import { copyText } from '../../utils/clipboard';
 import { CONTACT_STATUS, ContactStatus, pct } from './shared';
 import { ContactDrawer } from './Contacts';
 import PromotionsCard, { showDay, GuideMailCard } from './Promotions';
@@ -85,12 +86,8 @@ export default function TrackingPage() {
     }
   };
   const copyGuideLink = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success('הקישור הועתק');
-    } catch {
-      toast.error('לא הצלחתי להעתיק');
-    }
+    if (await copyText(url)) toast.success('הקישור הועתק');
+    else toast.error('לא הצלחתי להעתיק');
   };
 
   if (isLoading || !data) return <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></div>;

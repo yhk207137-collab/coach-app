@@ -59,10 +59,19 @@ export default function ClientModal({ client, onClose, onSaved }: Props) {
               <input {...register('fullName', { required: true })} className="input" placeholder="ישראל ישראלי" />
             </div>
             <div>
-              <label className="label">דוא"ל *</label>
+              <label className="label">טלפון</label>
+              <input
+                {...register('phone', {
+                  validate: (v: string, all: any) => !!String(v ?? '').trim() || !!String(all.email ?? '').trim() || 'צריך טלפון או מייל',
+                })}
+                type="tel" inputMode="tel" className="input" dir="ltr" placeholder="050-0000000"
+              />
+              {errors.phone && <p className="text-xs text-red-500 mt-1">{errors.phone.message as string}</p>}
+            </div>
+            <div>
+              <label className="label">דוא"ל <span className="text-slate-400 font-normal">(לא חובה)</span></label>
               <input
                 {...register('email', {
-                  required: 'חובה למלא מייל',
                   setValueAs: (v: string) => cleanEmail(v ?? ''),
                   pattern: { value: EMAIL_PATTERN, message: 'כתובת המייל לא תקינה' },
                 })}
@@ -70,10 +79,6 @@ export default function ClientModal({ client, onClose, onSaved }: Props) {
                 className="input" dir="ltr" placeholder="email@example.com"
               />
               {errors.email && <p className="text-xs text-red-500 mt-1">{errors.email.message as string}</p>}
-            </div>
-            <div>
-              <label className="label">טלפון</label>
-              <input {...register('phone')} className="input" dir="ltr" placeholder="050-0000000" />
             </div>
             <div>
               <label className="label">שם העסק</label>

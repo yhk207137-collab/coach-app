@@ -14,8 +14,8 @@ export interface User {
 export interface Client {
   id: string;
   fullName: string;
-  phone?: string;
-  email: string;
+  phone?: string | null;
+  email?: string | null; // a client can be added with a phone only
   businessName?: string;
   businessField?: string;
   startDate: string;

@@ -50,7 +50,12 @@ router.post('/:id/email-client', async (req, res) => {
     await emailClient(req.params.id);
     res.json({ ok: true });
   } catch (e: any) {
-    res.status(502).json({ error: `המייל לא נשלח: ${e?.message || e}` });
+    const m = String(e?.message || e);
+    // Until the sending domain is verified, the mail service sends only to the account's own address.
+    const notReady = /SMTP_PASS|not configured|403|testing emails|verify a domain|domain is not verified/i.test(m);
+    res.status(502).json({ error: notReady
+      ? 'המערכת עוד לא מוגדרת לשלוח מיילים ללקוחות. אפשר לשלוח מהמייל שלך בכפתור "מהמייל שלי", או בוואטסאפ.'
+      : `המייל לא נשלח: ${m}` });
   }
 });
 
@@ -80,6 +85,7 @@ export default router;
 // ── /api/public/q (the client, by the secret link) ──────────────────────────
 
 export const questionnairePublicRouter = asyncRouter();
+const OWNER_EMAIL_GAP_MS = 5 * 60_000;
 
 const byToken = (token: unknown) =>
   prisma.questionnaire.findUnique({ where: { token: String(token || '').slice(0, 60) }, include: { client: { select: { fullName: true, businessName: true } } } });
@@ -115,6 +121,8 @@ questionnairePublicRouter.post('/:token/submit', async (req, res) => {
   if (!answered) return res.status(400).json({ error: 'empty' });
   if (!ans.biz) return res.status(400).json({ error: 'no-biz' });
   await prisma.questionnaire.update({ where: { id: q.id }, data: { answers: ans as any, answered, status: 'SUBMITTED', submittedAt: new Date() } });
+  // Sending again within a few minutes updates the answers without another email, so a link cannot flood the owner's inbox.
+  if (q.emailedAt && Date.now() - q.emailedAt.getTime() < OWNER_EMAIL_GAP_MS) return res.json({ ok: true });
   // The answers are saved; the email to the owner is a copy and does not fail the client's send.
   try {
     await emailOwner(q.id);

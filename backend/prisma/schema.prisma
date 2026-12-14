@@ -74,7 +74,7 @@ model Client {
   id             String          @id @default(cuid())
   fullName       String
   phone          String?
-  email          String          @unique
+  email          String?         @unique // optional: a client can be added with a phone only
   businessName   String?
   businessField  String?
   startDate      DateTime        @default(now())

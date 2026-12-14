@@ -9,7 +9,8 @@ import { getAlertSettings, ownerEmailFrame, ownerEmailSection, ownerAppUrl, OWNE
 
 export type Answers = { biz?: string; name?: string; a?: Record<string, string | boolean> };
 
-export const newToken = () => crypto.randomBytes(18).toString('base64url');
+// Letters and digits only: a link pasted into an email is linked whole (a trailing - or _ can be left out of the link).
+export const newToken = () => crypto.randomBytes(16).toString('hex');
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const short = (t: string) => { const i = t.indexOf('?'); return i > 0 ? t.slice(0, i + 1) : t; };
@@ -132,6 +133,7 @@ export const inviteText = (def: QDef, firstName: string, link: string) =>
 export async function emailClient(id: string) {
   const q = await prisma.questionnaire.findUnique({ where: { id }, include: { client: true } });
   if (!q) throw new Error('not found');
+  if (!q.client.email) throw new Error('ללקוח אין מייל. אפשר לשלוח בוואטסאפ');
   const link = await questionnaireLink(q.token);
   const first = q.client.fullName.trim().split(/\s+/)[0];
   const def = defFor(q.kind);
