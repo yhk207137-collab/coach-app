@@ -57,7 +57,12 @@ export default function FillQuestionnaire() {
     link.rel = 'stylesheet';
     link.href = 'https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap';
     document.head.appendChild(link);
-    return () => { link.remove(); };
+    // A private link: search engines are told not to index it.
+    const robots = document.createElement('meta');
+    robots.name = 'robots';
+    robots.content = 'noindex, nofollow';
+    document.head.appendChild(robots);
+    return () => { link.remove(); robots.remove(); };
   }, []);
 
   useEffect(() => {

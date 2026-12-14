@@ -49,6 +49,10 @@ const PORT = process.env.PORT || 4000;
 
 app.set('trust proxy', 1);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+// Questionnaire links are private: kept out of search engines, and their public API takes small bodies only
+// (parsed here first, so the roomy parser below does not read them).
+app.use(['/q/', '/api/public/q/'], (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next(); });
+app.use('/api/public/q', express.json({ limit: '300kb' }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -176,6 +180,7 @@ app.get('*', (_req, res) => {
 });
 
 app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'too-large' });
   if (err instanceof multer.MulterError) {
     return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'הקובץ גדול מדי' : 'שגיאה בהעלאת הקובץ' });
   }
