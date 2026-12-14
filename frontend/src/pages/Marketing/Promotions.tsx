@@ -178,11 +178,11 @@ export default function PromotionsCard() {
                     <p className="text-xs text-slate-400 truncate max-w-[260px]" dir="ltr">{p.link.replace(/^https?:\/\//, '')}</p>
                     {p.note && <p className="text-xs text-slate-500 mt-0.5">{p.note}</p>}
                     <p className="sm:hidden mt-1.5 text-xs text-slate-600">
-                      {showDay(p.day)}{p.mailReaders > 0 && <> · פתחו את המייל <b className="text-slate-900">{p.mailReaders}</b></>} · נכנסו <b className="text-slate-900">{p.visitors}</b> · נרשמו <b className="text-slate-900">{p.signups}</b> · הורידו <b className="text-slate-900">{p.downloads}</b>
+                      {showDay(p.day)} · פתחו את המייל <b className="text-slate-900">{p.mailReaders}</b> · נכנסו <b className="text-slate-900">{p.visitors}</b> · נרשמו <b className="text-slate-900">{p.signups}</b> · הורידו <b className="text-slate-900">{p.downloads}</b>
                     </p>
                   </td>
                   <td className="table-cell text-sm whitespace-nowrap hidden sm:table-cell">{showDay(p.day)}</td>
-                  <td className="table-cell text-sm hidden sm:table-cell" title={`${p.mailOpens} פתיחות בסך הכל`}>{p.mailReaders > 0 ? p.mailReaders : <span className="text-slate-300">—</span>}</td>
+                  <td className="table-cell text-sm font-semibold hidden sm:table-cell" title={`${p.mailOpens} פתיחות בסך הכל`}>{p.mailReaders}</td>
                   <td className="table-cell text-sm font-semibold hidden sm:table-cell">{p.visitors}{p.mailReaders > 0 && <span className="text-xs text-slate-400 font-normal"> ({pct(p.visitors, p.mailReaders)}%)</span>}</td>
                   <td className="table-cell text-sm hidden sm:table-cell">{p.signups}{p.visitors > 0 && <span className="text-xs text-slate-400"> ({pct(p.signups, p.visitors)}%)</span>}</td>
                   <td className="table-cell text-sm hidden sm:table-cell">{p.downloads}{p.signups > 0 && <span className="text-xs text-slate-400"> ({pct(p.downloads, p.signups)}%)</span>}</td>
@@ -415,11 +415,9 @@ export function GuideMailCard() {
             </div>
           )}
           <p className="px-6 py-2 text-xs text-slate-500 border-b border-slate-100">{data.schedule.label} אפשר תמיד ללחוץ "בדיקה" כדי לטפל בבקשות מיד.</p>
-          {data.mailStats.mailReaders > 0 && (
-            <p className="px-6 py-2 text-sm text-slate-700 border-b border-slate-100" title={`${data.mailStats.mailOpens} פתיחות בסך הכל`}>
-              מיילים של אחרים עם הקישור הכללי (בלי פרסום): <b>{data.mailStats.mailReaders}</b> פתחו
-            </p>
-          )}
+          <p className="px-6 py-2 text-sm text-slate-700 border-b border-slate-100" title={`${data.mailStats.mailOpens} פתיחות בסך הכל`}>
+            פתחו את המייל (קישור כללי, בלי פרסום): <b>{data.mailStats.mailReaders}</b>
+          </p>
           {data.noConsent.total > 0 && (
             <div className="px-6 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
               <div className="flex-1 text-sm">
