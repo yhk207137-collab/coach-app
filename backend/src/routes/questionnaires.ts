@@ -50,7 +50,12 @@ router.post('/:id/email-client', async (req, res) => {
     await emailClient(req.params.id);
     res.json({ ok: true });
   } catch (e: any) {
-    res.status(502).json({ error: `המייל לא נשלח: ${e?.message || e}` });
+    const m = String(e?.message || e);
+    // Until the sending domain is verified, the mail service sends only to the account's own address.
+    const notReady = /SMTP_PASS|not configured|403|testing emails|verify a domain|domain is not verified/i.test(m);
+    res.status(502).json({ error: notReady
+      ? 'המערכת עוד לא מוגדרת לשלוח מיילים ללקוחות. אפשר לשלוח מהמייל שלך בכפתור "מהמייל שלי", או בוואטסאפ.'
+      : `המייל לא נשלח: ${m}` });
   }
 });
 

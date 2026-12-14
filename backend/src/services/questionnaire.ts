@@ -9,7 +9,8 @@ import { getAlertSettings, ownerEmailFrame, ownerEmailSection, ownerAppUrl, OWNE
 
 export type Answers = { biz?: string; name?: string; a?: Record<string, string | boolean> };
 
-export const newToken = () => crypto.randomBytes(18).toString('base64url');
+// Letters and digits only: a link pasted into an email is linked whole (a trailing - or _ can be left out of the link).
+export const newToken = () => crypto.randomBytes(16).toString('hex');
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const short = (t: string) => { const i = t.indexOf('?'); return i > 0 ? t.slice(0, i + 1) : t; };
