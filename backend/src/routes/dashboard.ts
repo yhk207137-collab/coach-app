@@ -2,12 +2,14 @@ import { prisma } from '../lib/prisma';
 import { asyncRouter } from '../lib/asyncRouter';
 import { requireAuth, requireCoach, AuthRequest } from '../middleware/auth';
 import { getMarketingSettings, statsByCampaign } from '../services/marketing';
+import { mailStats, promoStats } from './marketing';
 import { Alert, collectAlerts } from '../services/alerts';
 
 const router = asyncRouter();
 
 const TZ = 'Asia/Jerusalem';
 const DAY = 86_400_000;
+const RECENT_SENDS_MS = 2 * DAY;
 const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
 const hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false });
 const dayKey = (d: Date) => dayFmt.format(d);
@@ -288,6 +290,39 @@ router.get('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
     }
   }
 
+  // What went out in the last two days (a newsletter, a promotion of the guide), with its numbers so far.
+  // It stays on the home screen for two days and then leaves on its own.
+  const since = new Date(now.getTime() - RECENT_SENDS_MS);
+  const [recentCampaigns, recentPromos] = await Promise.all([
+    prisma.campaign.findMany({
+      where: { kind: 'BROADCAST', status: { in: ['SENDING', 'SENT', 'PAUSED'] }, OR: [{ sentAt: { gte: since } }, { sentAt: null, startedAt: { gte: since } }] },
+      orderBy: { startedAt: 'desc' }, take: 4, select: { id: true, name: true, status: true, startedAt: true, sentAt: true },
+    }),
+    // A promotion's date is a day (noon UTC); its creation time says when it was really made.
+    prisma.promotion.findMany({ where: { OR: [{ createdAt: { gte: since } }, { date: { gte: new Date(now.getTime() - RECENT_SENDS_MS - DAY / 2) } }] }, orderBy: { createdAt: 'desc' }, take: 4 }),
+  ]);
+  const [rcStats, rpStats, rpMail] = await Promise.all([
+    recentCampaigns.length ? statsByCampaign(recentCampaigns.map((c) => c.id)) : Promise.resolve(new Map()),
+    promoStats(recentPromos.map((p) => p.code)),
+    mailStats(recentPromos.map((p) => p.code)),
+  ]);
+  const recentSends = [
+    ...recentCampaigns.map((c) => {
+      const st = rcStats.get(c.id);
+      return {
+        key: `c:${c.id}`, kind: 'campaign' as const, name: c.name, at: c.sentAt || c.startedAt!, sending: c.status !== 'SENT', href: `/marketing/campaigns/${c.id}/report`,
+        sent: st?.sent || 0, opened: st?.opened || 0, clicked: st?.clicked || 0, downloaded: st?.downloaded || 0,
+      };
+    }),
+    ...recentPromos.map((p) => {
+      const st = rpStats.get(p.code); const m = rpMail.get(p.code);
+      return {
+        key: `p:${p.id}`, kind: 'promotion' as const, name: p.name, at: p.createdAt, sending: false, href: '/marketing/tracking',
+        mailOpened: m?.mailReaders || 0, visitors: st?.visitors || 0, signups: st?.signups || 0, downloaded: st?.downloads || 0,
+      };
+    }),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+
   const hour = Number(hourFmt.format(now));
   const greeting = hour >= 5 && hour < 12 ? 'בוקר טוב' : hour < 17 && hour >= 12 ? 'צהריים טובים' : hour >= 17 && hour < 21 ? 'ערב טוב' : 'לילה טוב';
   // The seeded account name is a placeholder like "המאמן שלי"; the sender name holds the person's real name.
@@ -323,7 +358,7 @@ router.get('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
     },
     attention: attention.slice(0, 8),
     attentionTotal: attention.length,
-    marketing: { subscribers, newSubscribers, lastCampaign: lastCampaignStats },
+    marketing: { subscribers, newSubscribers, lastCampaign: lastCampaignStats, recentSends },
   });
 });
 
