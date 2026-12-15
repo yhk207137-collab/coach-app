@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Building2, Phone, Mail, ChevronLeft, Trash2, HandCoins } from 'lucide-react';
+import { useLinkFlag } from '../../hooks/useLinkFlag';
 import api from '../../services/api';
 import { Client, ClientStatus } from '../../types';
 import toast from 'react-hot-toast';
@@ -19,7 +20,7 @@ export default function ClientsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<ClientStatus | ''>('ACTIVE');
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useLinkFlag('new');
 
   const [confirmDelete, setConfirmDelete] = useState<Client | null>(null);
   const [receiving, setReceiving] = useState<Client | null>(null);

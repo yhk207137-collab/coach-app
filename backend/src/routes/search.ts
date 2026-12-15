@@ -16,10 +16,12 @@ router.get('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
             { fullName: { contains: q, mode: 'insensitive' } },
             { email: { contains: q, mode: 'insensitive' } },
             { businessName: { contains: q, mode: 'insensitive' } },
+            { phone: { contains: q } },
+            ...(q.replace(/\D/g, '').length >= 3 ? [{ phone: { contains: q.replace(/\D/g, '') } }] : []),
           ],
         },
         take: 5,
-        select: { id: true, fullName: true, email: true, businessName: true, status: true },
+        select: { id: true, fullName: true, email: true, phone: true, businessName: true, status: true },
       }),
 
       prisma.meetingSummary.findMany({

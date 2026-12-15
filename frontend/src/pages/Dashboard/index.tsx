@@ -6,7 +6,7 @@ import { he } from 'date-fns/locale';
 import clsx from 'clsx';
 import {
   TrendingUp, TrendingDown, Wallet, CalendarClock, Repeat, Target, AlertTriangle, Clock, Info, ArrowLeft,
-  Calendar, FolderKanban, Users, Mail, CheckCircle2, Plus, Table2, BarChart3, ChevronLeft, MailOpen, Briefcase, Eye, EyeOff,
+  Calendar, FolderKanban, Users, Mail, CheckCircle2, Plus, FileText, Table2, BarChart3, ChevronLeft, MailOpen, Briefcase, Eye, EyeOff,
 } from 'lucide-react';
 import api from '../../services/api';
 import { C_COLLECTED, C_EXPECTED, HBar, Legend, MonthPoint, RevenueChart, RevenueTable, Sparkline, StackedHBar, ils } from './charts';
@@ -31,7 +31,7 @@ interface DashboardData {
   };
   topClients: { id: string; name: string; paid: number; outstanding: number }[];
   clients: { active: number; newThisMonth: number; byType: { SESSION: number; RETAINER: number; PROJECT: number } };
-  meetings: { today: MeetingItem[]; week: MeetingItem[]; upcoming: UpcomingItem[]; upcomingTotal: number; thisMonth: number; lastMonth: number };
+  meetings: { today: MeetingItem[]; week: MeetingItem[]; upcoming: UpcomingItem[]; upcomingTotal: number; needSummary?: MeetingItem[]; needSummaryTotal?: number; thisMonth: number; lastMonth: number };
   tasks: { open: number; overdue: number; week: { id: string; title: string; dueDate: string; clientId: string; name: string }[] };
   projects: { active: ProjectItem[]; count: number; planning: number; budget: number };
   moneyInWork: { total: number; paid: number; owed: number; notCharged: number; clients: { id: string; name: string; total: number; paid: number; owed: number; notCharged: number }[] };
@@ -70,10 +70,19 @@ function groupByDay(items: UpcomingItem[]) {
   for (const it of items) { const k = israelDay(it.date); map.set(k, [...(map.get(k) || []), it]); }
   return [...map.entries()];
 }
+// "עוד 25 דק׳" / "עכשיו" for a meeting in the next three hours.
+function startsIn(iso: string) {
+  const min = Math.round((Date.parse(iso) - Date.now()) / 60_000);
+  if (min <= 0) return 'עכשיו';
+  if (min < 60) return `עוד ${min} דק׳`;
+  if (min < 180) return `עוד ${Math.floor(min / 60) === 1 ? 'שעה' : 'שעתיים'}${min % 60 ? ` ו-${min % 60} דק׳` : ''}`;
+  return '';
+}
 function relativeDayLabel(iso: string) {
   const diff = Math.round((Date.parse(israelDay(iso)) - Date.parse(israelDay(new Date().toISOString()))) / 86_400_000);
   if (diff === 0) return "היום";
   if (diff === 1) return "מחר";
+  if (diff === -1) return "אתמול";
   return format(new Date(iso), "EEEE d/M", { locale: he });
 }
 const IN_WORK_SHOWN = 5;
@@ -178,6 +187,8 @@ export default function Dashboard() {
 
   const money = (n: number) => (showMoney ? ils(n) : HIDDEN);
   const upcomingDays = groupByDay(d.meetings.upcoming || []);
+  const nextUp = (d.meetings.upcoming || [])[0];
+  const needSummary = d.meetings.needSummary || [];
 
   return (
     <div className="space-y-6">
@@ -187,13 +198,49 @@ export default function Dashboard() {
           <h1 className="text-2xl font-bold text-slate-900">{d.greeting}{d.firstName ? `, ${d.firstName}` : ''}</h1>
           <p className="page-subtitle">{format(new Date(), 'EEEE, d בMMMM yyyy', { locale: he })}{d.attentionTotal > 0 ? ` · ${count(d.attentionTotal, 'דבר אחד מחכה לטיפול', 'דברים מחכים לטיפול')}` : ' · הכל מטופל'}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => navigate('/clients')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> לקוח</button>
-          <button onClick={() => navigate('/meetings')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> פגישה</button>
-          <button onClick={() => navigate('/quotes')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> הצעת מחיר</button>
+        {/* On a phone these are in the + at the bottom of the screen. */}
+        <div className="hidden lg:flex flex-wrap gap-2">
+          <button onClick={() => navigate('/clients?new=1')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> לקוח</button>
+          <button onClick={() => navigate('/meetings?new=1')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> פגישה</button>
+          <button onClick={() => navigate('/quotes?new=1')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> הצעת מחיר</button>
           <button onClick={() => navigate('/marketing/campaigns')} className="btn-primary text-sm"><Mail className="w-4 h-4" /> דיוור</button>
         </div>
       </div>
+
+      {/* What to do now: the next meeting, and meetings that still need a summary. No money here either. */}
+      {(nextUp || needSummary.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
+          {nextUp && (
+            <button type="button" data-next-up onClick={() => navigate(nextUp.href)}
+              className="rounded-2xl p-5 text-right text-white shadow-card" style={{ background: 'linear-gradient(150deg, #0a1e3c, #13294d)' }}>
+              <span className="flex items-center gap-2 mb-2">
+                <span className="rounded-full bg-primary-300 px-2.5 py-0.5 text-xs font-bold text-navy-900">{relativeDayLabel(nextUp.date)} · {format(new Date(nextUp.date), 'HH:mm')}</span>
+                {startsIn(nextUp.date) && <span className="text-xs text-navy-200">{startsIn(nextUp.date)}</span>}
+              </span>
+              <span className="block text-lg font-bold leading-snug">{nextUp.title}</span>
+              <span className="block text-sm text-navy-200 mt-0.5">{nextUp.detail} · {nextUp.duration} דק׳</span>
+              <span className="mt-3 inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-sm font-semibold">{nextUp.kind === 'consult' ? 'לפגישות ההקפצה' : 'לכרטיס הלקוח'}<ChevronLeft className="w-4 h-4" /></span>
+            </button>
+          )}
+          {needSummary.length > 0 && (
+            <Panel title={`מחכות לסיכום (${d.meetings.needSummaryTotal ?? needSummary.length})`} icon={FileText} action={<MoreLink to="/meetings?pending=1" label="הכל" />}>
+              <div data-need-summary className="space-y-1 -mx-1">
+                {needSummary.map((m) => (
+                  <div key={m.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50">
+                    <button type="button" onClick={() => navigate(`/clients/${m.clientId}`)} className="flex-1 min-w-0 text-right">
+                      <span className="block text-sm font-medium text-slate-800 truncate">{m.name}</span>
+                      <span className="block text-xs text-slate-500 truncate">{relativeDayLabel(m.date)} · {m.type}</span>
+                    </button>
+                    <button type="button" onClick={() => navigate(`/clients/${m.clientId}?summary=${m.id}`)} className="btn-secondary text-xs py-1.5 flex-shrink-0">
+                      <FileText className="w-3.5 h-3.5" />לסכם
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
+        </div>
+      )}
 
       {/* The top shows only the coming meetings: the screen may be open in front of other people, so no money here. */}
       <Panel title="פגישות קרובות" icon={Calendar} action={<MoreLink to="/calendar" label="ליומן" />}>

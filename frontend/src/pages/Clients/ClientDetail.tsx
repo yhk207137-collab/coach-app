@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowRight, Phone, Mail, Building2, Calendar, CheckSquare,
+  ArrowRight, Phone, Mail, Building2, Calendar, CheckSquare, MessageCircle, CalendarPlus,
   CreditCard, FolderOpen, Edit, Plus, FileText, Trash2, Pencil, FolderKanban, Printer,
 } from 'lucide-react';
 import api from '../../services/api';
@@ -24,6 +24,8 @@ import MeetingBilling, { ChargeBadge } from './MeetingBilling';
 import ClientMeetingsPrint from './ClientMeetingsPrint';
 import IntroQuestionnaire from './IntroQuestionnaire';
 import { useMutation } from '@tanstack/react-query';
+import { useLinkValue } from '../../hooks/useLinkFlag';
+import { telLink, waLink } from '../../utils/links';
 
 const statusLabel: Record<ClientStatus, string> = { ACTIVE: 'פעיל', FROZEN: 'מוקפא', ENDED: 'הסתיים' };
 const statusClass: Record<ClientStatus, string> = { ACTIVE: 'status-active', FROZEN: 'status-frozen', ENDED: 'status-ended' };
@@ -48,7 +50,8 @@ export default function ClientDetail() {
   const [newMeeting, setNewMeeting] = useState(false);
   const [printMeetings, setPrintMeetings] = useState(false);
   const [editMeeting, setEditMeeting] = useState<Meeting | null>(null);
-  const [summaryFor, setSummaryFor] = useState<string | null>(null);
+  // /clients/<id>?summary=<meeting id> (from the home screen) opens that meeting's summary.
+  const [summaryFor, setSummaryFor] = useLinkValue('summary');
   const [newTask, setNewTask] = useState(false);
   const [editTask, setEditTask] = useState<Task | null>(null);
   const [confirmDeleteClient, setConfirmDeleteClient] = useState(false);
@@ -116,6 +119,21 @@ export default function ClientDetail() {
     { key: 'documents', label: `מסמכים (${client.documents?.length ?? 0})`, icon: FolderOpen },
   ];
 
+  const headerButtons = (
+    <>
+      <button onClick={() => setEditClient(true)} className="btn-secondary text-xs">
+        <Edit className="w-3.5 h-3.5" /> עריכה
+      </button>
+      {projectsFirst ? <>{newProjectButton}{newMeetingButton}</> : <>{newMeetingButton}{newProjectButton}</>}
+      <button onClick={() => setNewTask(true)} className="btn-secondary text-xs">
+        <CheckSquare className="w-3.5 h-3.5" /> משימה חדשה
+      </button>
+      <button onClick={() => setConfirmDeleteClient(true)} className="text-xs px-3 py-1.5 rounded-xl border border-red-200 text-red-500 hover:bg-red-50 transition-colors flex items-center gap-1">
+        <Trash2 className="w-3.5 h-3.5" /> מחק לקוח
+      </button>
+    </>
+  );
+
   return (
     <div className="space-y-6">
       {/* Back */}
@@ -150,18 +168,20 @@ export default function ClientDetail() {
             </div>
           </div>
 
-          <div className="flex gap-2 flex-wrap">
-            <button onClick={() => setEditClient(true)} className="btn-secondary text-xs">
-              <Edit className="w-3.5 h-3.5" /> עריכה
-            </button>
-            {projectsFirst ? <>{newProjectButton}{newMeetingButton}</> : <>{newMeetingButton}{newProjectButton}</>}
-            <button onClick={() => setNewTask(true)} className="btn-secondary text-xs">
-              <CheckSquare className="w-3.5 h-3.5" /> משימה חדשה
-            </button>
-            <button onClick={() => setConfirmDeleteClient(true)} className="text-xs px-3 py-1.5 rounded-xl border border-red-200 text-red-500 hover:bg-red-50 transition-colors flex items-center gap-1">
-              <Trash2 className="w-3.5 h-3.5" /> מחק לקוח
-            </button>
+          <div className="hidden sm:flex gap-2 flex-wrap">
+            {headerButtons}
           </div>
+        </div>
+
+        {/* Reach the client in one tap: the phone's own WhatsApp, dialer and mail. */}
+        <div data-client-actions className="grid grid-cols-4 gap-2 sm:gap-3 mt-4">
+          <QuickAction href={client.phone ? waLink(client.phone) : undefined} icon={MessageCircle} label="וואטסאפ" tone="text-[#25D366]" external />
+          <QuickAction href={client.phone ? telLink(client.phone) : undefined} icon={Phone} label="חיוג" />
+          <QuickAction href={client.email ? `mailto:${client.email}` : undefined} icon={Mail} label="מייל" />
+          <QuickAction onClick={() => setNewMeeting(true)} icon={CalendarPlus} label="פגישה" />
+        </div>
+        <div className="sm:hidden flex gap-2 flex-wrap mt-3">
+          {headerButtons}
         </div>
 
         {client.notes && (
@@ -179,14 +199,15 @@ export default function ClientDetail() {
       {client.clientType === 'SESSION' && (!projectsFirst || tab === 'timeline') && <MeetingBilling client={client} onChanged={invalidate} />}
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-slate-100 rounded-xl p-1 w-fit max-w-full overflow-x-auto">
-        {tabs.map(({ key, label, icon: Icon }) => (
-          <button key={key} onClick={() => setTab(key)}
-            className={clsx('flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-all duration-150',
-              tab === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700')}>
-            <Icon className="w-4 h-4" />{label}
-          </button>
-        ))}
+      {/* Stays at the top while scrolling, so switching between meetings, tasks, money and files is one tap. */}
+      <div data-client-tabs className="sticky -top-4 lg:-top-8 z-10 -mx-4 px-4 py-2 lg:mx-0 lg:px-0 bg-[#f3f6f8]/90 backdrop-blur-md">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar">
+          {tabs.map(({ key, label, icon: Icon }) => (
+            <button key={key} onClick={() => setTab(key)} className={clsx('chip', tab === key && 'chip-on')}>
+              <Icon className="w-4 h-4" />{label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Timeline */}
@@ -406,4 +427,12 @@ function SummaryField({ label, value }: { label: string; value: string }) {
       <p className="text-sm text-slate-700">{value}</p>
     </div>
   );
+}
+
+function QuickAction({ href, onClick, icon: Icon, label, tone, external }: { href?: string; onClick?: () => void; icon: any; label: string; tone?: string; external?: boolean }) {
+  const cls = 'flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-slate-100 bg-slate-50 py-3 text-xs sm:text-sm font-semibold text-slate-700 shadow-card active:scale-95 transition-transform';
+  const inner = <><Icon className={clsx('w-5 h-5', tone || 'text-primary-600')} />{label}</>;
+  if (onClick) return <button type="button" onClick={onClick} className={cls}>{inner}</button>;
+  if (!href) return <span className={clsx(cls, 'opacity-40')} title="אין פרטים">{inner}</span>;
+  return <a href={href} className={cls} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{inner}</a>;
 }

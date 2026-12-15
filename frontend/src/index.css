@@ -28,7 +28,7 @@
 
 @layer components {
   .card {
-    @apply bg-white/80 backdrop-blur-sm rounded-2xl shadow-card border border-white p-6;
+    @apply bg-white/80 backdrop-blur-sm rounded-2xl shadow-card border border-white p-4 sm:p-6;
   }
 
   .btn {
@@ -67,7 +67,22 @@
   }
 
   .page-header {
-    @apply flex items-center justify-between mb-8;
+    @apply flex items-center justify-between flex-wrap gap-3 mb-5 lg:mb-8;
+  }
+
+  /* Round filter buttons that sit in one row and scroll sideways on a phone. */
+  .chip {
+    @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white px-3.5 py-1.5
+           text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 flex-shrink-0;
+  }
+  .chip-on {
+    @apply border-navy-900 bg-navy-900 text-white hover:bg-navy-900;
+  }
+  .chip-count {
+    @apply rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-navy-900;
+  }
+  .chip-on .chip-count {
+    @apply bg-primary-300 text-navy-900;
   }
 
   .page-title {
@@ -187,3 +202,9 @@
 
 /* A full-screen window is never pushed down by the spacing of the page around it. */
 .modal-overlay, .fixed.inset-0 { margin: 0 !important; }
+
+@layer utilities {
+  /* A row that scrolls sideways without showing a scrollbar (chips on a phone). */
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}

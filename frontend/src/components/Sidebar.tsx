@@ -1,58 +1,10 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import {
-  LayoutDashboard, Users, Calendar, CheckSquare, CreditCard, FolderOpen, Sparkles, LogOut, CalendarDays,
-  BarChart2, X, Settings, Smartphone, FileText, FolderKanban, FileSignature, Target, Package, Mail, BookUser, ChevronDown,
-  Megaphone, Wallet, CalendarClock, Activity, Bell, CalendarCheck, MailCheck, Share2,
-} from 'lucide-react';
+import { LayoutDashboard, LogOut, X, Settings, Smartphone, ChevronDown, Bell } from 'lucide-react';
+import { GROUPS, NavGroup } from './navItems';
 import { useAuthStore } from '../store/auth';
 import clsx from 'clsx';
 import { runsFromHomeScreen } from '../pages/Install';
-
-interface NavItem { to: string; icon: any; label: string }
-interface NavGroup { key: string; label: string; icon: any; items: NavItem[] }
-
-const GROUPS: NavGroup[] = [
-  {
-    key: 'sales', label: 'מכירות ושיווק', icon: Megaphone,
-    items: [
-      { to: '/leads', icon: Target, label: 'לידים – CRM' },
-      { to: '/consults', icon: CalendarCheck, label: 'פגישות הקפצה' },
-      { to: '/quotes', icon: FileText, label: 'הצעות מחיר' },
-      { to: '/contracts', icon: FileSignature, label: 'חוזים' },
-      { to: '/marketing/campaigns', icon: Mail, label: 'דיוור' },
-      { to: '/marketing/sent', icon: MailCheck, label: 'מיילים שנשלחו' },
-      { to: '/marketing/tracking', icon: Activity, label: 'מעקב דיוור' },
-      { to: '/marketing/contacts', icon: BookUser, label: 'אנשי קשר לדיוור' },
-      { to: '/social', icon: Share2, label: 'רשתות חברתיות' },
-    ],
-  },
-  {
-    key: 'clients', label: 'לקוחות ופרויקטים', icon: Users,
-    items: [
-      { to: '/clients', icon: Users, label: 'לקוחות' },
-      { to: '/projects', icon: FolderKanban, label: 'פרויקטים' },
-      { to: '/tasks', icon: CheckSquare, label: 'משימות' },
-      { to: '/documents', icon: FolderOpen, label: 'מסמכים' },
-    ],
-  },
-  {
-    key: 'schedule', label: 'יומן ופגישות', icon: CalendarClock,
-    items: [
-      { to: '/calendar', icon: CalendarDays, label: 'יומן' },
-      { to: '/meetings', icon: Calendar, label: 'פגישות' },
-      { to: '/ai', icon: Sparkles, label: 'AI – תמלול' },
-    ],
-  },
-  {
-    key: 'finance', label: 'כספים', icon: Wallet,
-    items: [
-      { to: '/payments', icon: CreditCard, label: 'תשלומים' },
-      { to: '/accounting', icon: BarChart2, label: 'הנהלת חשבונות' },
-      { to: '/services', icon: Package, label: 'קטלוג שירותים' },
-    ],
-  },
-];
 
 const STORAGE_KEY = 'sidebar-open-group';
 const isInGroup = (g: NavGroup, path: string) => g.items.some((i) => path === i.to || path.startsWith(`${i.to}/`));

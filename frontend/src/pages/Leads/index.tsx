@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Phone, Mail, Building2, Flame, ChevronDown, X, ArrowRight, Trash2 } from 'lucide-react';
+import { useLinkFlag } from '../../hooks/useLinkFlag';
 import api from '../../services/api';
 import LeadModal from './LeadModal';
 import LeadDetail from './LeadDetail';
@@ -33,7 +34,7 @@ const STAGES: { key: LeadStage; label: string; icon: string; color: string; bg: 
 
 export default function LeadsPage() {
   const qc = useQueryClient();
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useLinkFlag('new');
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [view, setView] = useState<'kanban' | 'list'>('kanban');
 
