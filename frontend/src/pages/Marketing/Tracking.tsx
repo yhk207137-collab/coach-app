@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import clsx from 'clsx';
@@ -40,6 +40,13 @@ export default function TrackingPage() {
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // /marketing/tracking#promotions (from the שיווק page): scroll to that part once the page is drawn.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!hash) return;
+    const t = setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400);
+    return () => clearTimeout(t);
+  }, [hash]);
   const { data, isLoading } = useQuery<TrackingData>({
     queryKey: ['marketing-tracking', days],
     queryFn: () => api.get('/marketing/tracking', { params: { days } }).then((r) => r.data),
