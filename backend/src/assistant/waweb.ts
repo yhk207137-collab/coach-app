@@ -1,18 +1,15 @@
 // WhatsApp as a "linked device" of the assistant's own number (like WhatsApp Web), for the local trial.
 // Linking is by an 8-character pairing code typed once on the phone that holds the number.
 // Unofficial (not Meta's Business API): only the assistant's dedicated number is at risk, never the owner's.
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
 import pino from 'pino';
 import OpenAI, { toFile } from 'openai';
 import type { HostOptions } from './host';
 import { db, kvGet, kvSet } from './store';
 import { handleOwnerMessage } from './brain';
 import { normalizePhone } from './whatsapp';
+import { clearDbAuthState, useDbAuthState } from './waAuth';
 
 const importEsm = new Function('s', 'return import(s)') as (s: string) => Promise<any>;
-const authDir = () => path.join(process.env.ASSISTANT_DATA_DIR || path.join(os.tmpdir(), 'personal-assistant'), 'wa-auth');
 
 export interface WaWebState {
   state: 'off' | 'connecting' | 'waiting_for_code' | 'connected' | 'logged_out';
@@ -117,8 +114,7 @@ export async function startWaWeb(h: HostOptions) {
   const my = ++gen;
   B ||= await importEsm('baileys');
   const makeWASocket = B.default || B.makeWASocket;
-  fs.mkdirSync(authDir(), { recursive: true });
-  const { state, saveCreds } = await B.useMultiFileAuthState(authDir());
+  const { state, saveCreds } = await useDbAuthState(B);
   const { version } = await B.fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   if (my !== gen) return; // replaced while starting
   st.botNumber = await botNumber();
@@ -159,8 +155,8 @@ export async function startWaWeb(h: HostOptions) {
       if (sock === s) sock = null;
       if (status === B.DisconnectReason.loggedOut && state.creds.registered) {
         st.state = 'logged_out';
-        fs.rmSync(authDir(), { recursive: true, force: true });
-        console.warn('[ASSISTANT] WhatsApp was unlinked from the phone. Link again from the chat window.');
+        await clearDbAuthState();
+        console.warn('[ASSISTANT] WhatsApp was unlinked from the phone. Link again from the assistant page in the app.');
         return;
       }
       // Includes the normal restart WhatsApp asks for right after a successful pairing.
@@ -210,12 +206,32 @@ export async function requestCode() {
   } catch {
     /* ignore */
   }
-  fs.rmSync(authDir(), { recursive: true, force: true });
+  await clearDbAuthState();
   wantCode = true;
   await startWaWeb(host);
   for (let i = 0; i < 50 && !st.code && !st.error; i++) await new Promise((r) => setTimeout(r, 500));
   if (!st.code && !st.error) st.error = 'וואטסאפ לא החזיר קוד. נסה שוב בעוד דקה.';
   return waWebState();
+}
+
+/** Disconnects the assistant's WhatsApp and forgets the link (the owner can pair again). */
+export async function unlinkWaWeb() {
+  const old = sock;
+  gen++;
+  sock = null;
+  wantCode = false;
+  try {
+    await old?.logout?.();
+  } catch {
+    /* already gone */
+  }
+  try {
+    old?.end?.(undefined);
+  } catch {
+    /* ignore */
+  }
+  await clearDbAuthState();
+  Object.assign(st, { state: 'waiting_for_code', code: undefined, error: undefined });
 }
 
 /** Sends a message the assistant starts on its own (reminder, morning brief). False when WhatsApp isn't linked. */

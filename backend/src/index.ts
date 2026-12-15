@@ -43,6 +43,9 @@ import leadRoutes from './routes/leads';
 import invoiceRoutes from './routes/invoices';
 import serviceRoutes from './routes/services';
 import questionnaireRoutes, { questionnairePublicRouter } from './routes/questionnaires';
+import { assistantAdminRouter, mountAssistant } from './assistant';
+import { assistantHostDescription, assistantHostTools } from './services/assistantHost';
+import { requireAuth, requireCoach } from './middleware/auth';
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -53,6 +56,11 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 // (parsed here first, so the roomy parser below does not read them).
 app.use(['/q/', '/api/public/q/'], (_req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next(); });
 app.use('/api/public/q', express.json({ limit: '300kb' }));
+// The WhatsApp assistant (src/assistant). Mounted before the JSON parser, as it asks. It answers only the owner's number.
+// ASSISTANT_OFF=1 turns it off entirely.
+if (process.env.ASSISTANT_OFF !== '1') {
+  mountAssistant(app, { hostTools: assistantHostTools, hostDescription: assistantHostDescription, whatsapp: 'linked' });
+}
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -159,6 +167,7 @@ app.use('/api/alerts', alertRoutes);
 app.use('/api/consults', consultRoutes);
 app.use('/api/social', socialRoutes);
 app.use('/api/sent-emails', sentEmailRoutes);
+app.use('/api/assistant-admin', requireAuth, requireCoach, assistantAdminRouter());
 
 app.get('/api/health', (_, res) =>
   res.json({ ok: true, version: (process.env.RAILWAY_GIT_COMMIT_SHA || 'dev').slice(0, 7) })
