@@ -10,7 +10,7 @@
   - רק הודעות חתומות של Meta מתקבלות.
   - רק המספר של הבעלים מקבל תשובה.
   - כל הודעה מטופלת פעם אחת.
-- **המוח** רץ על **מנוי Claude** של הבעלים, דרך Claude Agent SDK והטוקן `CLAUDE_CODE_OAUTH_TOKEN` מ-`claude setup-token`. אין עלות API.
+- **המוח** רץ דרך Claude Agent SDK עם **מפתח API** של Anthropic (`ANTHROPIC_API_KEY` מ-Claude Console). לפי תנאי ה-Agent SDK, בשרת משתמשים במפתח API ולא בהתחברות של מנוי claude.ai. החיוב לפי שימוש.
   - Opus הוא ה"מנכ"ל", עם מאמץ נמוך כברירת מחדל.
   - שני עוזרים זולים: `reader` (Haiku) לקריאה של הרבה חומר, ו-`researcher` (Sonnet) לחיפוש ברשת.
   - כלים מובנים של קבצים ושורת פקודה **כבויים**. יש לו רק את הכלים שלו, חיפוש ברשת והעוזרים.
@@ -22,7 +22,7 @@
 
 | משתנה | מה |
 |---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | הטוקן מ-`claude setup-token` (מנוי Pro/Max) |
+| `ANTHROPIC_API_KEY` | מפתח API מ-Claude Console (platform.claude.com) |
 | `ASSISTANT_PUBLIC_URL` | הכתובת הציבורית של השרת, בשביל קישור גוגל |
 | `ASSISTANT_MODEL`, `ASSISTANT_EFFORT` | ברירת מחדל `opus` / `low` |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | מ-Meta |

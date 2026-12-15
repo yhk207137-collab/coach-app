@@ -1,5 +1,5 @@
-// The owner's assistant runs on his own Claude subscription (Claude Agent SDK + CLAUDE_CODE_OAUTH_TOKEN
-// from `claude setup-token`), not on paid API credits.
+// The owner's assistant runs on the Claude Agent SDK, authenticated with an Anthropic API key
+// (ANTHROPIC_API_KEY from the Claude Console), as the Agent SDK terms require for a server.
 // Opus is the "CEO": it talks to him, decides and acts. Reading-heavy or research work goes to
 // sub-agents on cheaper models at low effort.
 import fs from 'fs';
@@ -19,7 +19,7 @@ let sdkPromise: Promise<typeof Sdk> | null = null;
 const loadSdk = () => (sdkPromise ||= importEsm('@anthropic-ai/claude-agent-sdk'));
 
 // ASSISTANT_LOCAL_LOGIN=1: use the Claude Code login already on this machine (local testing only).
-export const brainConfigured = () => !!process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ASSISTANT_LOCAL_LOGIN === '1';
+export const brainConfigured = () => !!process.env.ANTHROPIC_API_KEY || process.env.ASSISTANT_LOCAL_LOGIN === '1';
 
 const SYSTEM = `You are the private personal assistant of יהושע כהן, a strategy and guidance consultant for nonprofit managers in Israel. He writes to you on WhatsApp like he would to a trusted chief of staff. You don't only answer — you act, through your tools: his Google Calendar, his Gmail and his Zoom.
 
@@ -102,7 +102,7 @@ export function handleOwnerMessage(msg: Incoming, host: HostOptions): Promise<st
 const workDir = path.join(os.tmpdir(), 'assistant-work');
 
 async function think(msg: Incoming, host: HostOptions): Promise<string> {
-  if (!brainConfigured()) return 'העוזר עוד לא מחובר למנוי Claude (חסר הטוקן בשרת).';
+  if (!brainConfigured()) return 'העוזר עוד לא מחובר ל-Claude (חסר מפתח ה-API בשרת).';
   const now = msg.at || new Date();
   const { dailyLimit } = await readSettings();
   if ((await messagesToday(now)) >= dailyLimit) {
@@ -189,8 +189,8 @@ async function runAgent(msg: Incoming, system: string, host: HostOptions, now: D
   }
 
   fs.mkdirSync(workDir, { recursive: true });
-  // Never let an API key slip in: the assistant must run on the subscription token only.
-  const { ANTHROPIC_API_KEY: _drop, ANTHROPIC_AUTH_TOKEN: _drop2, ...env } = process.env;
+  // Authenticate with the API key only; never pick up a subscription login token from the environment.
+  const { CLAUDE_CODE_OAUTH_TOKEN: _drop, ...env } = process.env;
 
   const run = sdk.query({
     prompt: prompt(),
