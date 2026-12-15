@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { Megaphone, Plus, Copy, Loader2, X, Pencil, Trash2, Link2, MailPlus, AlertTriangle, CheckCircle2, RefreshCw, Mail } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../../services/api';
+import { useLinkFlag } from '../../hooks/useLinkFlag';
 import { pct } from './shared';
 import { copyText, copyRich } from '../../utils/clipboard';
 
@@ -118,6 +119,9 @@ function CreatedModal({ promo, onClose }: { promo: Promotion; onClose: () => voi
 export default function PromotionsCard() {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Promotion | 'new' | null>(null);
+  // /marketing/tracking?newpromo=1 (from the שיווק page) opens a new promotion at once.
+  const [newFromLink] = useLinkFlag('newpromo');
+  useEffect(() => { if (newFromLink) setEditing('new'); }, [newFromLink]);
   const [created, setCreated] = useState<Promotion | null>(null);
   const [mailFor, setMailFor] = useState<Promotion | null>(null);
   const { data, isLoading } = useQuery<{ defaultUrl: string; promotions: Promotion[] }>({
@@ -140,7 +144,7 @@ export default function PromotionsCard() {
   };
 
   return (
-    <div className="card p-0 overflow-hidden">
+    <div id="promotions" className="card p-0 overflow-hidden scroll-mt-4">
       <div className="px-6 py-4 border-b border-slate-100 flex items-center gap-3">
         <div className="w-9 h-9 rounded-xl bg-primary-50 text-primary-700 flex items-center justify-center flex-shrink-0"><Megaphone className="w-[18px] h-[18px]" /></div>
         <div className="flex-1 min-w-0">

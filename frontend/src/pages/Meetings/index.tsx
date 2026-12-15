@@ -127,7 +127,7 @@ export default function MeetingsPage() {
                 {grouped[dateKey].map(m => {
                   const past = isPast(new Date(m.date));
                   return (
-                    <div key={m.id} className={clsx('card flex items-center gap-4 flex-wrap', past ? 'opacity-70' : '')}>
+                    <div key={m.id} className={clsx('card flex items-center gap-x-4 gap-y-2 flex-wrap', past && m.summary ? 'opacity-70' : '')}>
                       <div className="w-14 text-center flex-shrink-0">
                         <p className="text-lg font-bold text-slate-900">{format(new Date(m.date), 'HH:mm')}</p>
                         <p className="text-xs text-slate-400">{m.duration}ד׳</p>
@@ -137,7 +137,7 @@ export default function MeetingsPage() {
                         <p className="text-sm text-slate-500">{m.type}</p>
                         {m.notes && <p className="text-xs text-slate-400 mt-0.5 truncate">{m.notes}</p>}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 w-full sm:w-auto justify-end border-t border-slate-100 pt-2 sm:border-0 sm:pt-0">
                         {m.summary ? (
                           <>
                             <span className="badge bg-emerald-50 text-emerald-700 text-xs">סוכם</span>

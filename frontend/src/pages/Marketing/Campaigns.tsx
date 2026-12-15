@@ -8,6 +8,7 @@ import {
   Plus, Settings2, Mail, Users2, MailOpen, MousePointerClick, Copy, Trash2, BarChart3, Pencil, Loader2, X,
   Sparkles, Newspaper, Megaphone, PenLine, FileText, Zap, BookUser, Activity,
 } from 'lucide-react';
+import { useLinkFlag } from '../../hooks/useLinkFlag';
 import api from '../../services/api';
 import { Campaign, CAMPAIGN_STATUS, DomainStatus, MarketingSettings, pct, resumeStopped } from './shared';
 import SettingsModal, { DomainBanner } from './SettingsModal';
@@ -187,7 +188,7 @@ function OutgoingPanel({ campaigns, onChanged }: { campaigns: Campaign[]; onChan
 export default function CampaignsPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [showNew, setShowNew] = useState(false);
+  const [showNew, setShowNew] = useLinkFlag('new');
   const [showSettings, setShowSettings] = useState(false);
 
   const { data: campaigns = [], isLoading } = useQuery<Campaign[]>({
