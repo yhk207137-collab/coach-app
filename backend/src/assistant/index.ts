@@ -7,7 +7,7 @@ import OpenAI, { toFile } from 'openai';
 import type { HostOptions } from './host';
 import { db } from './store';
 import { CHAT_PAGE } from './chatPage';
-import { requestCode, saveNumbers, sendToOwner, startWaWeb, waWebState } from './waweb';
+import { botNumber, ownerNumber, requestCode, saveNumbers, sendToOwner, startWaWeb, unlinkWaWeb, waWebState } from './waweb';
 import { setWhatsappSender } from './notify';
 import { startScheduler } from './scheduler';
 import { readSettings } from './tools';
@@ -91,6 +91,53 @@ async function handleIncoming(m: any, host: HostOptions) {
 
 const page = (title: string, body: string) =>
   `<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="font-family:system-ui,Arial;max-width:460px;margin:15vh auto;padding:0 20px;text-align:center;color:#1e293b"><h2>${title}</h2><p style="color:#475569;line-height:1.6">${body}</p></body></html>`;
+
+/**
+ * The owner's control panel inside the host app: link WhatsApp with a pairing code, see that it works,
+ * and set the morning brief and the daily limit. The host mounts it behind its own login.
+ */
+export function assistantAdminRouter() {
+  const r = Router();
+  const status = async () => {
+    const wa = waWebState();
+    return {
+      brain: brainConfigured(),
+      whatsapp: { ...wa, ownerNumber: wa.ownerNumber || (await ownerNumber()), botNumber: wa.botNumber || (await botNumber()) },
+      settings: await readSettings(),
+      usedToday: await messagesToday(),
+    };
+  };
+  r.get('/status', async (_req, res) => res.json(await status()));
+  // Save both numbers and ask WhatsApp for a pairing code (also "give me a new code").
+  r.post('/pair', express.json(), async (req, res) => {
+    const owner = String(req.body?.owner || '');
+    const bot = String(req.body?.bot || '');
+    if (owner && !validIsraeliMobile(owner)) return res.status(400).json({ error: 'המספר שלך לא נראה כמו מספר נייד (10 ספרות, מתחיל ב-05)' });
+    if (bot && !validIsraeliMobile(bot)) return res.status(400).json({ error: 'המספר של העוזר לא נראה כמו מספר נייד (10 ספרות, מתחיל ב-05)' });
+    await saveNumbers(owner, bot);
+    if (!(await ownerNumber()) || !(await botNumber())) return res.status(400).json({ error: 'חסר מספר' });
+    await requestCode();
+    res.json(await status());
+  });
+  r.post('/unlink', async (_req, res) => {
+    await unlinkWaWeb();
+    res.json(await status());
+  });
+  r.post('/prefs', express.json(), async (req, res) => {
+    const b = req.body || {};
+    if (b.morningBrief !== undefined) await kvSet('brief_on', b.morningBrief ? '1' : '0');
+    if (/^\d{2}:\d{2}$/.test(String(b.morningBriefTime || ''))) await kvSet('brief_time', b.morningBriefTime);
+    if (Number(b.dailyLimit) >= 5) await kvSet('daily_limit', String(Math.min(500, Math.round(Number(b.dailyLimit)))));
+    res.json(await status());
+  });
+  return r;
+}
+
+const validIsraeliMobile = (n: string) => {
+  const d = n.replace(/\D/g, '');
+  const local = d.startsWith('972') ? '0' + d.slice(3) : d;
+  return /^05\d{8}$/.test(local);
+};
 
 /**
  * Adds the assistant to an Express app. Call it before express.json() so the webhook

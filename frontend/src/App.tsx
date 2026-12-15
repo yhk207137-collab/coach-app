@@ -38,6 +38,7 @@ import CampaignEditor from './pages/Marketing/Editor';
 import Unsubscribe from './pages/Unsubscribe';
 import FillQuestionnaire from './pages/Questionnaire/Fill';
 import MorePage from './pages/More';
+import AssistantPage from './pages/Assistant';
 import MarketingHub from './pages/Marketing/Hub';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -109,6 +110,7 @@ export default function App() {
           <Route path="/social" element={<SocialPage />} />
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/more" element={<MorePage />} />
+          <Route path="/assistant" element={<AssistantPage />} />
           <Route path="/marketing" element={<MarketingHub />} />
           <Route path="/marketing/contacts" element={<ContactsPage />} />
           <Route path="/marketing/campaigns" element={<CampaignsPage />} />
