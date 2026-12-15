@@ -8,7 +8,7 @@ import { copyText } from '../utils/clipboard';
 
 interface Status {
   brain: boolean;
-  whatsapp: { state: 'off' | 'connecting' | 'waiting_for_code' | 'connected' | 'logged_out'; code?: string; codeAt?: number; botNumber?: string; ownerNumber?: string; error?: string };
+  whatsapp: { state: 'off' | 'connecting' | 'waiting_for_code' | 'connected' | 'logged_out'; code?: string; codeAt?: number; botNumber?: string; ownerNumber?: string; error?: string; qr?: string; log?: string[] };
   settings: { morningBrief: boolean; morningBriefTime: string; dailyLimit: number };
   usedToday: number;
 }
@@ -35,10 +35,10 @@ export default function AssistantPage() {
   const [bot, setBot] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const pair = async () => {
+  const pair = async (mode: 'code' | 'qr' = 'code') => {
     setBusy(true);
     try {
-      const r = await api.post('/assistant-admin/pair', { owner: owner || s?.whatsapp.ownerNumber, bot: bot || s?.whatsapp.botNumber });
+      const r = await api.post('/assistant-admin/pair', { mode, owner: owner || s?.whatsapp.ownerNumber, bot: bot || s?.whatsapp.botNumber });
       qc.setQueryData(['assistant-status'], r.data);
       if (r.data.whatsapp.error) toast.error(r.data.whatsapp.error);
     } catch (e: any) {
@@ -89,6 +89,18 @@ export default function AssistantPage() {
               <button type="button" onClick={unlink} className="btn-secondary"><Unplug className="h-4 w-4" />ניתוק</button>
             </div>
           </>
+        ) : wa.qr ? (
+          <div className="space-y-3 text-center" data-pair-qr>
+            <div className="text-sm font-semibold text-slate-600">סורקים את הקוד מהטלפון של העוזר</div>
+            <img src={wa.qr} alt="QR לחיבור" className="mx-auto h-64 w-64 rounded-xl border border-slate-200 bg-white p-2" />
+            <ol className="space-y-1.5 text-right text-sm text-slate-700">
+              <li>1. בטלפון של המספר של העוזר פותחים וואטסאפ.</li>
+              <li>2. ⋮ (למעלה) ← <b>מכשירים מקושרים</b> ← <b>קישור מכשיר</b>.</li>
+              <li>3. מכוונים את המצלמה לריבוע הזה.</li>
+            </ol>
+            <p className="text-xs text-slate-500">המסך הזה צריך להיות פתוח בטלפון או במחשב אחר מהטלפון של העוזר. הקוד מתחלף לבד כל כמה שניות.</p>
+            <button type="button" onClick={() => pair('code')} disabled={busy} className="btn-secondary mx-auto">חיבור בקוד במקום</button>
+          </div>
         ) : wa.code ? (
           <div className="space-y-3 text-center" data-pair-code>
             <div className="text-sm font-semibold text-slate-600">קוד הצימוד למספר <span dir="ltr">{local(wa.botNumber)}</span></div>
@@ -99,7 +111,7 @@ export default function AssistantPage() {
               <li>3. לוחצים למטה על <b>קישור באמצעות מספר טלפון</b> ומקלידים את הקוד.</li>
             </ol>
             <p className="text-xs text-slate-500">הקוד תקף כדקה וחצי. כשהחיבור מצליח, המסך הזה מתעדכן לבד.</p>
-            <button type="button" onClick={pair} disabled={busy} className="btn-secondary mx-auto"><RefreshCw className="h-4 w-4" />קוד חדש</button>
+            <button type="button" onClick={() => pair('code')} disabled={busy} className="btn-secondary mx-auto"><RefreshCw className="h-4 w-4" />קוד חדש</button>
           </div>
         ) : (
           <div className="space-y-3">
@@ -115,13 +127,23 @@ export default function AssistantPage() {
               <input className="input mt-1" dir="ltr" inputMode="tel" placeholder="05X-XXXXXXX" defaultValue={local(wa.ownerNumber)} onChange={(e) => setOwner(e.target.value)} data-owner-number />
             </label>
             {wa.error && <p className="text-sm text-red-600">{wa.error}</p>}
-            <button type="button" onClick={pair} disabled={busy} className="btn-primary w-full justify-center" data-get-code>
+            <button type="button" onClick={() => pair('code')} disabled={busy} className="btn-primary w-full justify-center" data-get-code>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}קבלת קוד צימוד
+            </button>
+            <button type="button" onClick={() => pair('qr')} disabled={busy} className="btn-secondary w-full justify-center" data-get-qr>
+              חיבור בסריקת QR
             </button>
             <p className="text-xs text-slate-500">החיבור לא רשמי של וואטסאפ. בסיכון רק המספר של העוזר, לא המספר שלך.</p>
           </div>
         )}
       </section>
+
+      {!!wa.log?.length && !connected && (
+        <details className="card text-xs text-slate-500" data-wa-log>
+          <summary className="cursor-pointer font-semibold text-slate-600">מה קרה בחיבור (לבדיקה)</summary>
+          <ul className="mt-2 space-y-1" dir="rtl">{wa.log.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        </details>
+      )}
 
       <section className="card space-y-3">
         <h2 className="font-bold text-slate-900">מה אפשר לכתוב לו</h2>

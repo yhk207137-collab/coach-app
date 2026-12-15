@@ -114,9 +114,11 @@ export function assistantAdminRouter() {
     const bot = String(req.body?.bot || '');
     if (owner && !validIsraeliMobile(owner)) return res.status(400).json({ error: 'המספר שלך לא נראה כמו מספר נייד (10 ספרות, מתחיל ב-05)' });
     if (bot && !validIsraeliMobile(bot)) return res.status(400).json({ error: 'המספר של העוזר לא נראה כמו מספר נייד (10 ספרות, מתחיל ב-05)' });
+    const mode = req.body?.mode === 'qr' ? 'qr' : 'code';
     await saveNumbers(owner, bot);
-    if (!(await ownerNumber()) || !(await botNumber())) return res.status(400).json({ error: 'חסר מספר' });
-    await requestCode();
+    if (!(await ownerNumber())) return res.status(400).json({ error: 'חסר המספר שלך' });
+    if (mode === 'code' && !(await botNumber())) return res.status(400).json({ error: 'חסר המספר של העוזר' });
+    await requestCode(mode);
     res.json(await status());
   });
   r.post('/unlink', async (_req, res) => {
