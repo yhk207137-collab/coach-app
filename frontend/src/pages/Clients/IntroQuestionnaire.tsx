@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import api from '../../services/api';
 import { Client } from '../../types';
 import { answerOf, QAnswers, QDefinition } from '../Questionnaire/Fill';
+import { waLink } from '../../utils/links';
 
 // The intro questionnaire for this client: send the personal link, see when it was opened and answered,
 // read the answers and download them as PDF. The answers also reach the owner's email with the PDF.
@@ -26,12 +27,6 @@ interface Q {
 }
 
 const when = (d?: string | null) => (d ? format(new Date(d), 'd/M/yyyy HH:mm') : '');
-
-function waLink(phone: string | null | undefined, text: string) {
-  let digits = String(phone || '').replace(/\D/g, '');
-  if (digits.startsWith('0')) digits = `972${digits.slice(1)}`;
-  return digits.length >= 11 ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
-}
 
 const ABOUT = { business: 'שאלון היכרות קצר על העסק, הלקוחות והמטרות', nonprofit: 'שאלון היכרות קצר על העמותה, המוטבים, התורמים והמטרות' };
 const inviteText = (client: Client, q: Q) =>

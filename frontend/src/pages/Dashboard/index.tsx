@@ -6,7 +6,7 @@ import { he } from 'date-fns/locale';
 import clsx from 'clsx';
 import {
   TrendingUp, TrendingDown, Wallet, CalendarClock, Repeat, Target, AlertTriangle, Clock, Info, ArrowLeft,
-  Calendar, FolderKanban, Users, Mail, CheckCircle2, Plus, Table2, BarChart3, ChevronLeft, MailOpen, Briefcase, Eye, EyeOff,
+  Calendar, FolderKanban, Users, Mail, CheckCircle2, Plus, FileText, Send, Table2, BarChart3, ChevronLeft, MailOpen, Briefcase, Eye, EyeOff,
 } from 'lucide-react';
 import api from '../../services/api';
 import { C_COLLECTED, C_EXPECTED, HBar, Legend, MonthPoint, RevenueChart, RevenueTable, Sparkline, StackedHBar, ils } from './charts';
@@ -17,6 +17,9 @@ interface UpcomingItem { key: string; kind: 'meeting' | 'consult'; date: string;
 interface MeetingItem { id: string; date: string; duration: number; type: string; clientId: string; name: string }
 interface ProjectItem { id: string; name: string; status: string; client: { id: string; fullName: string }; budget: number | null; endDate: string | null; daysLeft: number | null; behind: boolean; tasksTotal: number; tasksDone: number }
 interface DeadlineItem { key: string; kind: keyof typeof DEADLINE_KIND; title: string; who: string; date: string; daysLeft: number; href: string }
+type RecentSend =
+  | { key: string; kind: 'campaign'; name: string; at: string; sending: boolean; href: string; sent: number; opened: number; clicked: number; downloaded: number }
+  | { key: string; kind: 'promotion'; name: string; at: string; sending: boolean; href: string; mailOpened: number; visitors: number; signups: number; downloaded: number };
 interface DashboardData {
   greeting: string;
   firstName: string;
@@ -31,14 +34,14 @@ interface DashboardData {
   };
   topClients: { id: string; name: string; paid: number; outstanding: number }[];
   clients: { active: number; newThisMonth: number; byType: { SESSION: number; RETAINER: number; PROJECT: number } };
-  meetings: { today: MeetingItem[]; week: MeetingItem[]; upcoming: UpcomingItem[]; upcomingTotal: number; thisMonth: number; lastMonth: number };
+  meetings: { today: MeetingItem[]; week: MeetingItem[]; upcoming: UpcomingItem[]; upcomingTotal: number; needSummary?: MeetingItem[]; needSummaryTotal?: number; thisMonth: number; lastMonth: number };
   tasks: { open: number; overdue: number; week: { id: string; title: string; dueDate: string; clientId: string; name: string }[] };
   projects: { active: ProjectItem[]; count: number; planning: number; budget: number };
   moneyInWork: { total: number; paid: number; owed: number; notCharged: number; clients: { id: string; name: string; total: number; paid: number; owed: number; notCharged: number }[] };
   deadlines: { items: DeadlineItem[]; late: number; week: number; month: number; undatedProjects: number; undatedTasks: number };
   attention: Attention[];
   attentionTotal: number;
-  marketing: { subscribers: number; newSubscribers: number; lastCampaign: { id: string; name: string; sentAt: string; sent: number; openRate: number; clickRate: number } | null };
+  marketing: { subscribers: number; newSubscribers: number; recentSends?: RecentSend[]; lastCampaign: { id: string; name: string; sentAt: string; sent: number; openRate: number; clickRate: number } | null };
 }
 
 const SEVERITY = {
@@ -70,10 +73,19 @@ function groupByDay(items: UpcomingItem[]) {
   for (const it of items) { const k = israelDay(it.date); map.set(k, [...(map.get(k) || []), it]); }
   return [...map.entries()];
 }
+// "עוד 25 דק׳" / "עכשיו" for a meeting in the next three hours.
+function startsIn(iso: string) {
+  const min = Math.round((Date.parse(iso) - Date.now()) / 60_000);
+  if (min <= 0) return 'עכשיו';
+  if (min < 60) return `עוד ${min} דק׳`;
+  if (min < 180) return `עוד ${Math.floor(min / 60) === 1 ? 'שעה' : 'שעתיים'}${min % 60 ? ` ו-${min % 60} דק׳` : ''}`;
+  return '';
+}
 function relativeDayLabel(iso: string) {
   const diff = Math.round((Date.parse(israelDay(iso)) - Date.parse(israelDay(new Date().toISOString()))) / 86_400_000);
   if (diff === 0) return "היום";
   if (diff === 1) return "מחר";
+  if (diff === -1) return "אתמול";
   return format(new Date(iso), "EEEE d/M", { locale: he });
 }
 const IN_WORK_SHOWN = 5;
@@ -141,6 +153,47 @@ function dayLabel(iso: string) {
   return format(d, 'EEEE d/M', { locale: he });
 }
 
+const pct = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 100)}%` : '');
+function sentWhen(iso: string) {
+  return `${relativeDayLabel(iso)} ${format(new Date(iso), 'HH:mm')}`;
+}
+
+// One email or promotion that went out: the way from the inbox to the download, step by step.
+function RecentSendRow({ x, onOpen }: { x: RecentSend; onOpen: () => void }) {
+  const steps = x.kind === 'campaign'
+    ? [
+        { label: 'נשלחו', value: x.sent, sub: '' },
+        { label: 'פתחו את המייל', value: x.opened, sub: pct(x.opened, x.sent) },
+        { label: 'הקליקו', value: x.clicked, sub: pct(x.clicked, x.sent) },
+        { label: 'הורידו', value: x.downloaded, sub: pct(x.downloaded, x.sent) },
+      ]
+    : [
+        { label: 'פתחו את המייל', value: x.mailOpened, sub: '' },
+        { label: 'נכנסו לדף', value: x.visitors, sub: '' },
+        { label: 'השאירו פרטים', value: x.signups, sub: pct(x.signups, x.visitors) },
+        { label: 'הורידו', value: x.downloaded, sub: pct(x.downloaded, x.signups) },
+      ];
+  return (
+    <button type="button" data-recent-send onClick={onOpen} className="w-full text-right group">
+      <span className="flex items-center gap-2 mb-2">
+        <span className={clsx('badge flex-shrink-0', x.kind === 'campaign' ? 'bg-primary-50 text-primary-700' : 'bg-amber-50 text-amber-700')}>{x.kind === 'campaign' ? 'דיוור' : 'פרסום'}</span>
+        <span className="flex-1 min-w-0 text-sm font-semibold text-slate-900 truncate">{x.name}</span>
+        <span className="text-xs text-slate-500 flex-shrink-0">{x.sending ? 'בשליחה' : sentWhen(x.at)}</span>
+        <ChevronLeft className="w-4 h-4 text-slate-300 flex-shrink-0" />
+      </span>
+      <span className="grid grid-cols-4 gap-1.5">
+        {steps.map((st) => (
+          <span key={st.label} className="rounded-xl bg-slate-50 px-1.5 py-2 text-center">
+            <span className="block text-lg font-bold text-slate-900 leading-tight tabular-nums">{st.value}</span>
+            <span className="block text-[11px] leading-tight text-slate-500">{st.label}</span>
+            {st.sub && <span className="block text-[11px] font-semibold text-primary-700">{st.sub}</span>}
+          </span>
+        ))}
+      </span>
+    </button>
+  );
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const [tableView, setTableView] = useState(false);
@@ -178,6 +231,9 @@ export default function Dashboard() {
 
   const money = (n: number) => (showMoney ? ils(n) : HIDDEN);
   const upcomingDays = groupByDay(d.meetings.upcoming || []);
+  const nextUp = (d.meetings.upcoming || [])[0];
+  const needSummary = d.meetings.needSummary || [];
+  const recentSends = d.marketing.recentSends || [];
 
   return (
     <div className="space-y-6">
@@ -187,13 +243,58 @@ export default function Dashboard() {
           <h1 className="text-2xl font-bold text-slate-900">{d.greeting}{d.firstName ? `, ${d.firstName}` : ''}</h1>
           <p className="page-subtitle">{format(new Date(), 'EEEE, d בMMMM yyyy', { locale: he })}{d.attentionTotal > 0 ? ` · ${count(d.attentionTotal, 'דבר אחד מחכה לטיפול', 'דברים מחכים לטיפול')}` : ' · הכל מטופל'}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => navigate('/clients')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> לקוח</button>
-          <button onClick={() => navigate('/meetings')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> פגישה</button>
-          <button onClick={() => navigate('/quotes')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> הצעת מחיר</button>
+        {/* On a phone these are in the + at the bottom of the screen. */}
+        <div className="hidden lg:flex flex-wrap gap-2">
+          <button onClick={() => navigate('/clients?new=1')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> לקוח</button>
+          <button onClick={() => navigate('/meetings?new=1')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> פגישה</button>
+          <button onClick={() => navigate('/quotes?new=1')} className="btn-primary text-sm"><Plus className="w-4 h-4" /> הצעת מחיר</button>
           <button onClick={() => navigate('/marketing/campaigns')} className="btn-primary text-sm"><Mail className="w-4 h-4" /> דיוור</button>
         </div>
       </div>
+
+      {/* What to do now: the next meeting, and meetings that still need a summary. No money here either. */}
+      {(nextUp || needSummary.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
+          {nextUp && (
+            <button type="button" data-next-up onClick={() => navigate(nextUp.href)}
+              className="rounded-2xl p-5 text-right text-white shadow-card" style={{ background: 'linear-gradient(150deg, #0a1e3c, #13294d)' }}>
+              <span className="flex items-center gap-2 mb-2">
+                <span className="rounded-full bg-primary-300 px-2.5 py-0.5 text-xs font-bold text-navy-900">{relativeDayLabel(nextUp.date)} · {format(new Date(nextUp.date), 'HH:mm')}</span>
+                {startsIn(nextUp.date) && <span className="text-xs text-navy-200">{startsIn(nextUp.date)}</span>}
+              </span>
+              <span className="block text-lg font-bold leading-snug">{nextUp.title}</span>
+              <span className="block text-sm text-navy-200 mt-0.5">{nextUp.detail} · {nextUp.duration} דק׳</span>
+              <span className="mt-3 inline-flex items-center gap-1 rounded-xl bg-white/10 px-3 py-1.5 text-sm font-semibold">{nextUp.kind === 'consult' ? 'לפגישות ההקפצה' : 'לכרטיס הלקוח'}<ChevronLeft className="w-4 h-4" /></span>
+            </button>
+          )}
+          {needSummary.length > 0 && (
+            <Panel title={`מחכות לסיכום (${d.meetings.needSummaryTotal ?? needSummary.length})`} icon={FileText} action={<MoreLink to="/meetings?pending=1" label="הכל" />}>
+              <div data-need-summary className="space-y-1 -mx-1">
+                {needSummary.map((m) => (
+                  <div key={m.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50">
+                    <button type="button" onClick={() => navigate(`/clients/${m.clientId}`)} className="flex-1 min-w-0 text-right">
+                      <span className="block text-sm font-medium text-slate-800 truncate">{m.name}</span>
+                      <span className="block text-xs text-slate-500 truncate">{relativeDayLabel(m.date)} · {m.type}</span>
+                    </button>
+                    <button type="button" onClick={() => navigate(`/clients/${m.clientId}?summary=${m.id}`)} className="btn-secondary text-xs py-1.5 flex-shrink-0">
+                      <FileText className="w-3.5 h-3.5" />לסכם
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
+        </div>
+      )}
+
+      {recentSends.length > 0 && (
+        <Panel title="מה שיצא לאחרונה" icon={Send} action={<MoreLink to="/marketing/tracking" label="למעקב" />}>
+          <div className="space-y-4">
+            {recentSends.map((x) => <RecentSendRow key={x.key} x={x} onOpen={() => navigate(x.href)} />)}
+          </div>
+          <p className="text-xs text-slate-400 mt-4 pt-3 border-t border-slate-100">כל מה שנשלח מופיע כאן יומיים, והמספרים מתעדכנים לבד כל דקה.</p>
+        </Panel>
+      )}
 
       {/* The top shows only the coming meetings: the screen may be open in front of other people, so no money here. */}
       <Panel title="פגישות קרובות" icon={Calendar} action={<MoreLink to="/calendar" label="ליומן" />}>

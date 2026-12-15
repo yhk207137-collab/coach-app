@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Calendar, FileText, Pencil, Trash2, AlertTriangle, Printer } from 'lucide-react';
+import { useLinkFlag, useLinkValue } from '../../hooks/useLinkFlag';
 import api from '../../services/api';
 import { Meeting } from '../../types';
 import { format, isToday, isTomorrow, isPast } from 'date-fns';
@@ -15,9 +16,13 @@ import toast from 'react-hot-toast';
 export default function MeetingsPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useLinkFlag('new');
   const [editMeeting, setEditMeeting] = useState<Meeting | null>(null);
-  const [summaryFor, setSummaryFor] = useState<string | null>(null);
+  // /meetings?summary=<id> opens that meeting's summary; /meetings?pending=1 shows only meetings waiting for one.
+  const [summaryFor, setSummaryFor] = useLinkValue('summary');
+  const [pendingLink] = useLinkFlag('pending');
+  const [onlyPending, setOnlyPending] = useState(false);
+  useEffect(() => { if (pendingLink) setOnlyPending(true); }, [pendingLink]);
   const [printMeeting, setPrintMeeting] = useState<Meeting | null>(null);
 
   const { data: meetings = [], isLoading } = useQuery<Meeting[]>({
@@ -35,7 +40,9 @@ export default function MeetingsPage() {
     if (confirm(`למחוק את הפגישה עם ${m.client?.fullName}?`)) deleteMeeting.mutate(m.id);
   };
 
-  const grouped = meetings.reduce((acc: Record<string, Meeting[]>, m) => {
+  const pendingCount = meetings.filter((m) => !m.summary && isPast(new Date(m.date))).length;
+  const shown = onlyPending ? meetings.filter((m) => !m.summary && isPast(new Date(m.date))) : meetings;
+  const grouped = shown.reduce((acc: Record<string, Meeting[]>, m) => {
     const key = format(new Date(m.date), 'yyyy-MM-dd');
     if (!acc[key]) acc[key] = [];
     acc[key].push(m);
@@ -78,6 +85,13 @@ export default function MeetingsPage() {
         </button>
       </div>
 
+      <div className="flex gap-2 mb-4 overflow-x-auto no-scrollbar">
+        <button type="button" onClick={() => setOnlyPending(false)} className={clsx('chip', !onlyPending && 'chip-on')}>כל הפגישות</button>
+        <button type="button" data-pending-filter onClick={() => setOnlyPending(true)} className={clsx('chip', onlyPending && 'chip-on')}>
+          מחכות לסיכום{pendingCount ? <span className="chip-count">{pendingCount}</span> : null}
+        </button>
+      </div>
+
       {/* One-time timezone fix banner */}
       <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-amber-800 text-sm">
@@ -95,10 +109,10 @@ export default function MeetingsPage() {
 
       {isLoading ? (
         <div className="flex justify-center py-16"><div className="w-7 h-7 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" /></div>
-      ) : meetings.length === 0 ? (
+      ) : shown.length === 0 ? (
         <div className="card text-center py-16 text-slate-400">
           <Calendar className="w-12 h-12 mx-auto mb-3 opacity-30" />
-          <p>אין פגישות מתוזמנות</p>
+          <p>{onlyPending ? 'כל הפגישות שעברו מסוכמות' : 'אין פגישות מתוזמנות'}</p>
         </div>
       ) : (
         <div className="space-y-6">

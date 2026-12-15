@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CreditCard, AlertCircle, Plus, Pencil, Wallet } from 'lucide-react';
 import clsx from 'clsx';
+import { useLinkFlag } from '../../hooks/useLinkFlag';
 import api from '../../services/api';
 import { Client } from '../../types';
 import { format } from 'date-fns';
@@ -24,7 +25,7 @@ export default function PaymentsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'received' ? 'received' : 'balances';
-  const [recording, setRecording] = useState(false);
+  const [recording, setRecording] = useLinkFlag('new');
   const [editing, setEditing] = useState<ReceivedRow | null>(null);
   const [onlyMissing, setOnlyMissing] = useState(false);
 

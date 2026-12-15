@@ -1,15 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, X, Menu } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Search, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import AlertsBell from './AlertsBell';
 
-interface Props {
-  onMenuClick: () => void;
-}
-
-export default function Header({ onMenuClick }: Props) {
+export default function Header() {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -33,14 +29,10 @@ export default function Header({ onMenuClick }: Props) {
 
   return (
     <header className="relative z-20 h-16 bg-white/70 backdrop-blur-md border-b border-white/60 flex items-center px-4 lg:px-8 gap-3 shadow-sm flex-shrink-0">
-      {/* Hamburger — mobile only */}
-      <button
-        onClick={onMenuClick}
-        className="lg:hidden p-2 rounded-xl text-slate-500 hover:bg-slate-100 transition-colors flex-shrink-0"
-        aria-label="פתח תפריט"
-      >
-        <Menu className="w-5 h-5" />
-      </button>
+      {/* Phone: the logo leads home; the menu is at the bottom of the screen ("עוד"). */}
+      <Link to="/" className="lg:hidden flex-shrink-0 rounded-xl bg-navy-900 p-1.5" aria-label="לדף הבית">
+        <img src="/brand/mark-light.png" alt="" className="h-7 w-7 object-contain" />
+      </Link>
 
       {/* Search */}
       <div className="flex-1 relative max-w-md" ref={ref}>
@@ -69,7 +61,7 @@ export default function Header({ onMenuClick }: Props) {
                   <button key={c.id} onClick={() => { navigate(`/clients/${c.id}`); setOpen(false); setQuery(''); }}
                     className="w-full text-right px-4 py-2.5 hover:bg-slate-50 transition-colors">
                     <p className="text-sm font-medium text-slate-800">{c.fullName}</p>
-                    <p className="text-xs text-slate-500">{c.email}</p>
+                    <p className="text-xs text-slate-500" dir={c.email ? undefined : 'ltr'}>{c.email || c.phone}</p>
                   </button>
                 ))}
               </div>

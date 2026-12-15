@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Plus, FileText, Printer, Trash2, Edit2, CheckCircle, Clock, XCircle, Send, Copy, X, Link, RefreshCw } from 'lucide-react';
+import { useLinkFlag } from '../../hooks/useLinkFlag';
 import api from '../../services/api';
 import QuoteModal from './QuoteModal';
 import QuotePrint from './QuotePrint';
@@ -54,7 +55,7 @@ export default function QuotesPage() {
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useLinkFlag('new');
   const [editQuote, setEditQuote] = useState<Quote | null>(null);
   const [printQuote, setPrintQuote] = useState<Quote | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);

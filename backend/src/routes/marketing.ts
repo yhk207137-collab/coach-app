@@ -641,7 +641,7 @@ function parseDay(v: unknown) {
 // (or whose sign-up itself carried the code), and how many of them downloaded the guide.
 // Someone else's email that carries the guide-by-email link: how many opened it (estimated readers, and all
 // opens). The rest of the way (visits, sign-ups, downloads) is counted by promoStats. "" is the general link.
-async function mailStats(codes: string[]) {
+export async function mailStats(codes: string[]) {
   const out = new Map<string, { mailReaders: number; mailOpens: number }>();
   for (const c of codes) out.set(c, { mailReaders: 0, mailOpens: 0 });
   if (!codes.length) return out;
@@ -650,7 +650,7 @@ async function mailStats(codes: string[]) {
   return out;
 }
 
-async function promoStats(codes: string[]) {
+export async function promoStats(codes: string[]) {
   const out = new Map<string, { visitors: number; signups: number; downloads: number }>();
   if (!codes.length) return out;
   const [visits, people] = await Promise.all([

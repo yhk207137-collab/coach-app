@@ -37,6 +37,8 @@ import AlertsPage from './pages/Alerts';
 import CampaignEditor from './pages/Marketing/Editor';
 import Unsubscribe from './pages/Unsubscribe';
 import FillQuestionnaire from './pages/Questionnaire/Fill';
+import MorePage from './pages/More';
+import MarketingHub from './pages/Marketing/Hub';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user } = useAuthStore();
@@ -106,6 +108,8 @@ export default function App() {
           <Route path="/consults" element={<ConsultsPage />} />
           <Route path="/social" element={<SocialPage />} />
           <Route path="/services" element={<ServicesPage />} />
+          <Route path="/more" element={<MorePage />} />
+          <Route path="/marketing" element={<MarketingHub />} />
           <Route path="/marketing/contacts" element={<ContactsPage />} />
           <Route path="/marketing/campaigns" element={<CampaignsPage />} />
           <Route path="/marketing/campaigns/:id/report" element={<CampaignReport />} />

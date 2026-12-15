@@ -1,11 +1,12 @@
 // Social networks: a 30-day content plan and a log of what went up (WhatsApp status, LinkedIn).
 // Nothing is posted from here; the owner posts and marks it.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
 import { CalendarRange, History, Check, Copy, Paperclip, Trash2, Plus, Loader2, X, Eye } from 'lucide-react';
 import api from '../../services/api';
+import { useLinkFlag } from '../../hooks/useLinkFlag';
 
 type Platform = 'WHATSAPP' | 'LINKEDIN';
 interface Post {
@@ -190,8 +191,9 @@ function NewPostForm({ today, onDone }: { today: string; onDone: () => void }) {
   );
 }
 
-function LogTab({ data, onChange }: { data: Data; onChange: () => void }) {
+function LogTab({ data, onChange, autoAdd }: { data: Data; onChange: () => void; autoAdd?: boolean }) {
   const [adding, setAdding] = useState(false);
+  useEffect(() => { if (autoAdd) setAdding(true); }, [autoAdd]);
   const [net, setNet] = useState<'ALL' | Platform>('ALL');
   const posted = data.posts.filter((p) => p.posted).sort((a, b) => (b.day + (b.postedAt || '')).localeCompare(a.day + (a.postedAt || '')));
   const month = data.today.slice(0, 7);
@@ -226,6 +228,9 @@ function LogTab({ data, onChange }: { data: Data; onChange: () => void }) {
 export default function SocialPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<'plan' | 'log'>('plan');
+  // /social?add=1 (the + button): straight to "what went up" with the form open.
+  const [addLink] = useLinkFlag('add');
+  useEffect(() => { if (addLink) setTab('log'); }, [addLink]);
   const { data, isLoading } = useQuery<Data>({ queryKey: ['social'], queryFn: () => api.get('/social').then((r) => r.data) });
   const refresh = () => qc.invalidateQueries({ queryKey: ['social'] });
   return (
@@ -241,7 +246,7 @@ export default function SocialPage() {
         <button className={clsx('text-sm px-3 py-1.5 rounded-lg flex items-center gap-1.5', tab === 'log' ? 'btn-primary' : 'btn-secondary')} onClick={() => setTab('log')}><History className="w-4 h-4" />מה עלה</button>
       </div>
       {isLoading || !data ? <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-slate-400" /></div>
-        : tab === 'plan' ? <PlanTab data={data} onChange={refresh} /> : <LogTab data={data} onChange={refresh} />}
+        : tab === 'plan' ? <PlanTab data={data} onChange={refresh} /> : <LogTab data={data} onChange={refresh} autoAdd={addLink} />}
     </div>
   );
 }
