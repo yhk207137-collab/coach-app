@@ -18,9 +18,18 @@ export interface WaWebState {
   botNumber?: string;
   ownerNumber?: string;
   error?: string;
+  /** Linking by scanning: a QR image (data URL) that WhatsApp refreshes every ~20 seconds. */
+  qr?: string;
+  /** What happened on the link lately, newest last (for the owner's screen and for debugging). */
+  log?: string[];
 }
-const st: WaWebState = { state: 'off' };
-export const waWebState = () => ({ ...st });
+const st: WaWebState = { state: 'off', log: [] };
+export const waWebState = () => ({ ...st, log: [...(st.log || [])] });
+const note = (line: string) => {
+  const t = new Date().toLocaleTimeString('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  st.log = [...(st.log || []), `${t} ${line}`].slice(-12);
+  console.log('[ASSISTANT] WhatsApp:', line);
+};
 
 let sock: any = null;
 let B: any = null;
@@ -29,6 +38,9 @@ let host: HostOptions = {};
 // are ignored, so closing the old link can never break the new one.
 let gen = 0;
 let wantCode = false;
+// Linking by QR: keep offering fresh QR images until this time.
+let qrUntil = 0;
+const wantQr = () => Date.now() < qrUntil;
 
 export async function ownerNumber() {
   return normalizePhone((await kvGet('owner_number')) || process.env.WHATSAPP_OWNER_NUMBER || '');
@@ -119,12 +131,15 @@ export async function startWaWeb(h: HostOptions) {
   if (my !== gen) return; // replaced while starting
   st.botNumber = await botNumber();
   st.ownerNumber = await ownerNumber();
-  // Not linked yet and nobody asked for a code: wait for the owner to press the button.
-  if (!state.creds.registered && !wantCode) {
+  // Linked = the phone accepted us (a pairing-code link is marked registered; a finished pairing has a lid).
+  const linked = !!state.creds.registered || !!state.creds.me?.lid;
+  // Not linked yet and nobody asked to link: wait for the owner to press the button.
+  if (!linked && !wantCode && !wantQr()) {
     st.state = 'waiting_for_code';
+    st.qr = undefined;
     return;
   }
-  st.state = state.creds.registered ? 'connecting' : 'waiting_for_code';
+  st.state = linked ? 'connecting' : 'waiting_for_code';
 
   const s = makeWASocket({
     version,
@@ -140,19 +155,33 @@ export async function startWaWeb(h: HostOptions) {
   s.ev.on('connection.update', async (u: any) => {
     if (my !== gen) return;
     // The socket is ready to pair once WhatsApp offers a QR; that is when a code can be asked for.
-    if (u.qr && !state.creds.registered && wantCode) {
+    if (u.qr && !linked && wantCode) {
       wantCode = false;
       await askForCode(s);
+    }
+    if (u.qr && !linked && wantQr()) {
+      const QR = await import('qrcode');
+      st.qr = await (QR.default || QR).toDataURL(u.qr, { margin: 1, width: 320 });
+      st.error = undefined;
     }
     if (u.connection === 'open') {
       st.state = 'connected';
       st.code = undefined;
+      st.qr = undefined;
+      qrUntil = 0;
       st.error = undefined;
+      note('מחובר');
       console.log('[ASSISTANT] WhatsApp connected ✓');
     }
     if (u.connection === 'close') {
       const status = u.lastDisconnect?.error?.output?.statusCode;
       if (sock === s) sock = null;
+      note(`החיבור נסגר (${status ?? '?'}${u.lastDisconnect?.error?.message ? ': ' + String(u.lastDisconnect.error.message).slice(0, 80) : ''})`);
+      // A pairing code belongs to the socket that asked for it; once that socket is gone the code can never link.
+      if (!linked && !state.creds.registered && !state.creds.me?.lid && st.code) {
+        st.code = undefined;
+        st.error = 'הקוד פג או נדחה. בקש קוד חדש, או חבר בסריקת QR.';
+      }
       if (status === B.DisconnectReason.loggedOut && state.creds.registered) {
         st.state = 'logged_out';
         await clearDbAuthState();
@@ -178,10 +207,11 @@ async function askForCode(s: any) {
     st.code = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
     st.codeAt = Date.now();
     st.error = undefined;
+    note(`נוצר קוד צימוד למספר ${st.botNumber}`);
     console.log(`\n[ASSISTANT] WhatsApp pairing code for ${st.botNumber}: ${st.code}\n`);
   } catch (err: any) {
-    st.error = String(err?.message || err);
-    console.error('[ASSISTANT] pairing code failed:', st.error);
+    st.error = `וואטסאפ סירב לתת קוד: ${String(err?.message || err).slice(0, 120)}`;
+    note(st.error);
   }
 }
 
@@ -189,11 +219,12 @@ async function askForCode(s: any) {
  * Starts a clean link and waits (up to 25 s) for WhatsApp to hand out a pairing code.
  * Used for the first link and for "give me a new code".
  */
-export async function requestCode() {
+export async function requestCode(mode: 'code' | 'qr' = 'code') {
   const bot = await botNumber();
   st.botNumber = bot;
   st.code = undefined;
-  if (!bot) {
+  st.qr = undefined;
+  if (mode === 'code' && !bot) {
     st.error = 'חסר המספר של העוזר';
     return waWebState();
   }
@@ -207,10 +238,13 @@ export async function requestCode() {
     /* ignore */
   }
   await clearDbAuthState();
-  wantCode = true;
+  wantCode = mode === 'code';
+  qrUntil = mode === 'qr' ? Date.now() + 5 * 60_000 : 0;
+  note(mode === 'qr' ? 'התחלת חיבור בסריקת QR' : 'בקשת קוד צימוד');
   await startWaWeb(host);
-  for (let i = 0; i < 50 && !st.code && !st.error; i++) await new Promise((r) => setTimeout(r, 500));
-  if (!st.code && !st.error) st.error = 'וואטסאפ לא החזיר קוד. נסה שוב בעוד דקה.';
+  const got = () => (mode === 'qr' ? st.qr : st.code);
+  for (let i = 0; i < 50 && !got() && !st.error; i++) await new Promise((r) => setTimeout(r, 500));
+  if (!got() && !st.error) st.error = mode === 'qr' ? 'וואטסאפ לא החזיר QR. נסה שוב בעוד דקה.' : 'וואטסאפ לא החזיר קוד. נסה שוב בעוד דקה.';
   return waWebState();
 }
 
@@ -230,8 +264,10 @@ export async function unlinkWaWeb() {
   } catch {
     /* ignore */
   }
+  qrUntil = 0;
   await clearDbAuthState();
-  Object.assign(st, { state: 'waiting_for_code', code: undefined, error: undefined });
+  Object.assign(st, { state: 'waiting_for_code', code: undefined, qr: undefined, error: undefined });
+  note('נותק');
 }
 
 /** Sends a message the assistant starts on its own (reminder, morning brief). False when WhatsApp isn't linked. */
