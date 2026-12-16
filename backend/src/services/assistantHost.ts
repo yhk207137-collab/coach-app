@@ -5,11 +5,13 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { israelDay, DAY_RE } from './social';
 import type { HostTool } from '../assistant';
+import type { HostTask, TaskStore } from '../assistant/host';
 import { google } from 'googleapis';
 import { addToGoogleCalendar, getAuthorizedClient } from './calendar';
 import { sendMeetingConfirmation } from './email';
 import { billNewMeeting } from './meetingBilling';
 import { fromIsraelLocal, toIsraelLocal } from '../assistant/time';
+import { socialFileTools } from './socialFiles';
 
 const TZ = 'Asia/Jerusalem';
 const when = (d: Date) => d.toLocaleString('he-IL', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -118,9 +120,10 @@ async function conflictsWith(start: Date, end: Date) {
 }
 
 export const assistantHostDescription =
-  'the owner’s business system (CRM) for his clients: nonprofits and businesses he guides. It holds clients, their meetings and meeting summaries, tasks, payments, and his social posts (WhatsApp status and LinkedIn).';
+  'the owner’s business system (CRM) for his clients: nonprofits and businesses he guides. It holds clients, their meetings and meeting summaries, tasks, payments, and his social posts (WhatsApp status and LinkedIn) with their pictures and videos. A picture or video he sends you is usually what he put on his status: file it with social_save_file. When he asks what he uploaded on some days, find it (social_find) and send it back (social_send_files).';
 
 export const assistantHostTools: HostTool[] = [
+  ...socialFileTools,
   {
     name: 'find_client',
     kind: 'read',
@@ -309,14 +312,60 @@ export const assistantHostTools: HostTool[] = [
       return { saved: true, client: client.fullName, when: when(date), inGoogleCalendar: !!googleEventId, invited: !!client.email, link: `/clients/${client.id}` };
     },
   },
-  {
-    name: 'add_client_task',
-    kind: 'act',
-    description: 'Add a task for a client in the business system (not the owner’s personal to-do list).',
-    input: { clientId: z.string(), title: z.string().min(1), dueDay: z.string().optional().describe('YYYY-MM-DD') },
-    run: async ({ clientId, title, dueDay }) => {
-      const t = await prisma.task.create({ data: { clientId, title, dueDate: dueDay && DAY_RE.test(dueDay) ? new Date(`${dueDay}T09:00:00+02:00`) : null } });
-      return { saved: true, id: t.id, link: `/clients/${clientId}` };
-    },
-  },
 ];
+
+// ── The task list the assistant manages: the system's own Tasks (with or without a client) ──
+const dueOf = (day?: string | null) => (day && DAY_RE.test(day) ? fromIsraelLocal(`${day}T09:00`) : null);
+const toHostTask = (t: { id: string; title: string; dueDate: Date | null; status: string; description: string | null; client?: { fullName: string } | null }): HostTask => ({
+  id: t.id,
+  title: t.title,
+  dueDay: t.dueDate ? israelDay(t.dueDate) : null,
+  done: t.status === 'COMPLETED',
+  status: t.status,
+  client: t.client?.fullName ?? null,
+  notes: t.description,
+});
+const withClient = { client: { select: { fullName: true } } } as const;
+
+export const assistantTaskStore: TaskStore = {
+  async add({ title, dueDay, clientId, notes }) {
+    const t = await prisma.task.create({ data: { title, dueDate: dueOf(dueDay), clientId: clientId || null, description: notes || null }, include: withClient });
+    return toHostTask(t);
+  },
+  async list({ includeDone, clientId }) {
+    const weekAgo = new Date(Date.now() - 7 * DAY);
+    const rows = await prisma.task.findMany({
+      where: {
+        ...(clientId ? { clientId } : {}),
+        ...(includeDone ? { OR: [{ status: { not: 'COMPLETED' } }, { updatedAt: { gte: weekAgo } }] } : { status: { not: 'COMPLETED' } }),
+      },
+      include: withClient,
+      orderBy: [{ status: 'asc' }, { dueDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
+      take: 60,
+    });
+    return rows.map(toHostTask);
+  },
+  async update(id, i) {
+    const data: any = {};
+    if (i.title) data.title = i.title;
+    if (i.dueDay !== undefined) data.dueDate = dueOf(i.dueDay);
+    if (i.notes !== undefined) data.description = i.notes || null;
+    if (i.status) data.status = i.status;
+    const n = await prisma.task.updateMany({ where: { id }, data });
+    if (!n.count) return null;
+    return toHostTask((await prisma.task.findUnique({ where: { id }, include: withClient }))!);
+  },
+  async remove(id) {
+    return (await prisma.task.deleteMany({ where: { id } })).count > 0;
+  },
+};
+
+/** Moves tasks the assistant kept in its own list (before it was connected to the system) into the system's Tasks. */
+export async function moveAssistantTasksIntoSystem() {
+  const old = await prisma.assistantTask.findMany({ where: { done: false } });
+  for (const t of old) {
+    await prisma.task.create({ data: { title: t.title, dueDate: dueOf(t.dueDay) } });
+    await prisma.assistantTask.delete({ where: { id: t.id } });
+  }
+  if (old.length) console.log(`[ASSISTANT] moved ${old.length} personal task(s) into the system's Tasks`);
+}

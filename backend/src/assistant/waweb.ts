@@ -89,18 +89,38 @@ async function onMessage(m: any) {
     await sock.readMessages([m.key]);
     await sock.sendPresenceUpdate('composing', jid);
     const download = () => B.downloadMediaMessage(m, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
+    // Videos can be large: written to the inbox as they arrive instead of held in memory.
+    const downloadStream = () => B.downloadMediaMessage(m, 'stream', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
+    // Tells the assistant what came and the reference its tools take to file it.
+    const kept = async (kind: string, data: any, mime: string, name?: string) => {
+      if (!host.inbox) return '';
+      const ref = await host.inbox.keep({ data, mime, name });
+      return `\n[צורף ${kind}; נשמר בתיבה הנכנסת כ-file:${ref}. כדי לשייך אותו למקום במערכת, העבר את file:${ref} לכלי המתאים]`;
+    };
     if (msg.audioMessage) {
       const said = await transcribe(await download(), msg.audioMessage.mimetype || 'audio/ogg');
       if (said === null) return void (await reply('אני עוד לא שומע הודעות קוליות. בינתיים כתוב לי בטקסט 🙏'));
       text = `(הודעה קולית, תומללה) ${said}`;
     } else if (msg.imageMessage) {
-      images.push({ data: (await download()).toString('base64'), mime: (msg.imageMessage.mimetype || 'image/jpeg').split(';')[0] });
-      text = msg.imageMessage.caption || '';
+      const mime = (msg.imageMessage.mimetype || 'image/jpeg').split(';')[0];
+      const data = await download();
+      images.push({ data: data.toString('base64'), mime });
+      text = (msg.imageMessage.caption || '') + (await kept('תמונה', data, mime));
+    } else if (msg.videoMessage) {
+      if (!host.inbox) return void (await reply('סרטונים אני עוד לא יודע לשמור. שלח תמונה או כתוב לי.'));
+      const mime = (msg.videoMessage.mimetype || 'video/mp4').split(';')[0];
+      text = (msg.videoMessage.caption || '') + (await kept('סרטון', await downloadStream(), mime));
     } else if (msg.documentMessage || msg.documentWithCaptionMessage) {
       const doc = msg.documentMessage || msg.documentWithCaptionMessage.message.documentMessage;
-      if (!String(doc.mimetype).includes('pdf')) return void (await reply('אני יודע לקרוא כרגע רק קבצי PDF ותמונות.'));
+      const mime = String(doc.mimetype || '').split(';')[0];
+      // A picture or video sent "as a document" (full quality) is kept like any other.
+      if (host.inbox && /^(image|video)\//.test(mime)) {
+        text = (doc.caption || '') + (await kept(mime.startsWith('video/') ? 'סרטון' : 'תמונה', await downloadStream(), mime, doc.fileName));
+      } else if (!mime.includes('pdf')) return void (await reply('אני יודע לקרוא כרגע רק קבצי PDF, תמונות וסרטונים.'));
+      else {
       pdfs.push({ data: (await download()).toString('base64'), name: doc.fileName });
       text = doc.caption || '';
+      }
     } else if (!text) {
       return void (await reply('קיבלתי, אבל את סוג ההודעה הזה אני עוד לא יודע לקרוא. כתוב לי בטקסט.'));
     }
@@ -268,6 +288,20 @@ export async function unlinkWaWeb() {
   await clearDbAuthState();
   Object.assign(st, { state: 'waiting_for_code', code: undefined, qr: undefined, error: undefined });
   note('נותק');
+}
+
+/** Sends the owner a picture, video or other file from disk. False when WhatsApp isn't linked. */
+export async function sendFileToOwner(f: { path: string; mime: string; name?: string; caption?: string }) {
+  if (!sock || st.state !== 'connected') return false;
+  const jid = (await kvGet('owner_jid')) || `${await ownerNumber()}@s.whatsapp.net`;
+  const media = { url: f.path };
+  const content = f.mime.startsWith('image/')
+    ? { image: media, caption: f.caption, mimetype: f.mime }
+    : f.mime.startsWith('video/')
+      ? { video: media, caption: f.caption, mimetype: f.mime }
+      : { document: media, caption: f.caption, mimetype: f.mime, fileName: f.name || 'file' };
+  await sock.sendMessage(jid, content);
+  return true;
 }
 
 /** Sends a message the assistant starts on its own (reminder, morning brief). False when WhatsApp isn't linked. */

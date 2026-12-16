@@ -5,6 +5,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   Home, Users, Megaphone, LayoutGrid, Plus, X, FileText, CalendarPlus, UserPlus, Wallet, Target, Share2,
+  ListTodo,
 } from 'lucide-react';
 
 const MARKETING = ['/marketing', '/social', '/leads', '/consults'];
@@ -24,6 +25,7 @@ export const QUICK_ADD = [
   { to: '/meetings?pending=1', label: 'סיכום פגישה', icon: FileText, tone: 'bg-primary-50 text-primary-700' },
   { to: '/meetings?new=1', label: 'פגישה', icon: CalendarPlus, tone: 'bg-primary-50 text-primary-700' },
   { to: '/clients?new=1', label: 'לקוח', icon: UserPlus, tone: 'bg-primary-50 text-primary-700' },
+  { to: '/tasks?new=1', label: 'משימה', icon: ListTodo, tone: 'bg-primary-50 text-primary-700' },
   { to: '/payments?new=1', label: 'כסף שהתקבל', icon: Wallet, tone: 'bg-amber-50 text-amber-700' },
   { to: '/leads?new=1', label: 'ליד', icon: Target, tone: 'bg-amber-50 text-amber-700' },
   { to: '/social?add=1', label: 'פוסט שעלה', icon: Share2, tone: 'bg-emerald-50 text-emerald-700' },

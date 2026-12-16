@@ -10,7 +10,8 @@ router.get('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
     const tasks = await prisma.task.findMany({
       where: {
         ...(clientId ? { clientId: clientId as string } : {}),
-        ...(status ? { status: status as any } : {}),
+        // OPEN = everything not done yet
+        ...(status === 'OPEN' ? { status: { not: 'COMPLETED' as const } } : status ? { status: status as any } : {}),
       },
       include: { client: { select: { fullName: true } } },
       orderBy: [{ status: 'asc' }, { dueDate: 'asc' }],
@@ -25,7 +26,8 @@ router.post('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
   try {
     const { clientId, meetingId, projectId, subProjectId, title, description, dueDate, status } = req.body;
     const task = await prisma.task.create({
-      data: { clientId, meetingId, projectId, subProjectId, title, description, dueDate: dueDate ? new Date(dueDate) : undefined, status },
+      // No client = the owner's own task.
+      data: { clientId: clientId || null, meetingId: meetingId || null, projectId: projectId || null, subProjectId: subProjectId || null, title, description, dueDate: dueDate ? new Date(dueDate) : undefined, status },
     });
     res.status(201).json(task);
   } catch {
@@ -47,10 +49,10 @@ router.put('/:id', requireAuth, async (req: AuthRequest, res) => {
       return res.json(updated);
     }
 
-    const { title, description, dueDate, status } = req.body;
+    const { title, description, dueDate, status, clientId } = req.body;
     const updated = await prisma.task.update({
       where: { id: req.params.id },
-      data: { title, description, dueDate: dueDate === undefined ? undefined : dueDate ? new Date(dueDate) : null, status },
+      data: { title, description, dueDate: dueDate === undefined ? undefined : dueDate ? new Date(dueDate) : null, status, ...(clientId !== undefined ? { clientId: clientId || null } : {}) },
     });
     res.json(updated);
   } catch {

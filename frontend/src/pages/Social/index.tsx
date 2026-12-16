@@ -16,7 +16,7 @@ interface Post {
   id: string; platform: Platform; day: string; text: string; planned: boolean; posted: boolean; postedAt: string | null;
   fileUrl: string | null; fileName: string | null; fileType: string | null; views: number | null; notes: string | null;
 }
-interface Data { today: string; posts: Post[] }
+interface Data { today: string; posts: Post[]; filesKept?: boolean }
 
 const NET: Record<Platform, { label: string; short: string; cls: string; dot: string }> = {
   WHATSAPP: { label: 'סטטוס וואטסאפ', short: 'וואטסאפ', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
@@ -367,6 +367,12 @@ export default function SocialPage() {
           <p className="page-subtitle">סטטוס וואטסאפ ולינקדאין: מה מתוכנן ומה עלה</p>
         </div>
       </div>
+      {data?.filesKept === false && (
+        <div data-files-warning className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <b>שים לב:</b> תמונות וסרטונים נשמרים כרגע בשרת רק עד העדכון הבא של המערכת. כדי שיישמרו לתמיד צריך לחבר לשרת דיסק קבוע (Volume) ב-Railway.
+        </div>
+      )}
+      <p className="text-xs text-slate-500">אפשר גם לשלוח לעוזר בוואטסאפ את התמונה או הסרטון שהעלית, והוא ישמור אותם כאן. ולבקש ממנו: "תביא לי מה העליתי ב-3 בדצמבר".</p>
       <div className="flex gap-2">
         <button className={clsx('chip', tab === 'plan' && 'chip-on')} onClick={() => setTab('plan')}><CalendarRange className="w-4 h-4" />תוכנית</button>
         <button className={clsx('chip', tab === 'log' && 'chip-on')} onClick={() => setTab('log')}><History className="w-4 h-4" />מה עלה</button>

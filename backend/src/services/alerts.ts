@@ -290,7 +290,7 @@ export async function collectAlerts(now = new Date()): Promise<Alert[]> {
   // Tasks
   for (const t of tasks) {
     const late = dayDiff(t.dueDate!, now);
-    const where = t.project ? `${t.client.fullName} · ${t.project.name}` : t.client.fullName;
+    const where = [t.client?.fullName || 'משימה שלי', t.project?.name].filter(Boolean).join(' · ');
     const base = { kind: 'task' as const, key: `task:${t.id}`, href: t.projectId ? `/projects?open=${t.projectId}` : '/tasks', at: t.dueDate!, action: { type: 'task-done' as const, id: t.id } };
     if (late > 0) alerts.push({ ...base, severity: 'warning', title: `משימה באיחור · ${t.title.trim()}`, detail: `${where} · הייתה לתאריך ${shortDate(t.dueDate!)}` });
     else if (late === 0) alerts.push({ ...base, severity: 'warning', soon: true, title: `משימה להיום · ${t.title.trim()}`, detail: where });

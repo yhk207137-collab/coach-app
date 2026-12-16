@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { X, Loader2 } from 'lucide-react';
 import api from '../../services/api';
@@ -6,7 +7,8 @@ import toast from 'react-hot-toast';
 import { Task } from '../../types';
 
 interface Props {
-  clientId: string;
+  /** Fixed client (from a client's page). Without it, the client is optional and chosen in the form. */
+  clientId?: string;
   meetingId?: string;
   task?: Task;
   onClose: () => void;
@@ -16,8 +18,14 @@ interface Props {
 export default function TaskModal({ clientId, meetingId, task, onClose, onSaved }: Props) {
   const isEdit = !!task;
 
+  const pickClient = !clientId;
+  const { data: clients = [] } = useQuery<{ id: string; fullName: string }[]>({
+    queryKey: ['clients'],
+    queryFn: () => api.get('/clients').then((r) => r.data),
+    enabled: pickClient,
+  });
   const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm({
-    defaultValues: { title: '', description: '', dueDate: '', status: 'PENDING' },
+    defaultValues: { title: '', description: '', dueDate: '', status: 'PENDING', clientId: '' },
   });
 
   useEffect(() => {
@@ -27,6 +35,7 @@ export default function TaskModal({ clientId, meetingId, task, onClose, onSaved 
         description: task.description ?? '',
         dueDate: task.dueDate ? task.dueDate.split('T')[0] : '',
         status: task.status,
+        clientId: task.clientId ?? '',
       });
     }
   }, [task]);
@@ -34,10 +43,10 @@ export default function TaskModal({ clientId, meetingId, task, onClose, onSaved 
   const onSubmit = async (data: any) => {
     try {
       if (isEdit) {
-        await api.put(`/tasks/${task!.id}`, data);
+        await api.put(`/tasks/${task!.id}`, pickClient ? data : { ...data, clientId: undefined });
         toast.success('המשימה עודכנה');
       } else {
-        await api.post('/tasks', { ...data, clientId, meetingId });
+        await api.post('/tasks', { ...data, clientId: clientId || data.clientId || null, meetingId });
         toast.success('משימה נוצרה');
       }
       onSaved();
@@ -62,6 +71,15 @@ export default function TaskModal({ clientId, meetingId, task, onClose, onSaved 
             <label className="label">תיאור</label>
             <textarea {...register('description')} className="input min-h-[80px] resize-none" placeholder="תיאור המשימה..." />
           </div>
+          {pickClient && (
+            <div>
+              <label className="label">לקוח</label>
+              <select {...register('clientId')} className="input" data-task-client>
+                <option value="">— משימה שלי (בלי לקוח) —</option>
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.fullName}</option>)}
+              </select>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="label">תאריך יעד</label>

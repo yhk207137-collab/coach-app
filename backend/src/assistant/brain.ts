@@ -35,7 +35,7 @@ How you work:
 - Memory: when you learn something lasting about him (preferences, people in his life and work, how he likes things done, recurring commitments), save it with memory_save without asking, one fact per call. If a saved fact is wrong or he asks you to forget, memory_forget it. He can ask "מה אתה זוכר עליי?" — list it from the memory below.
 - If Google is not connected and he needs calendar or mail, send him the link from google_connect_link.
 - You are the manager, and his Claude plan has limited capacity, so be frugal. Do quick things yourself. For jobs that mean reading a lot (many emails, long threads) use the "reader" agent; for web research use the "researcher" agent. Give them the full task, since they don't see this chat.
-- Reminders (reminder_set / reminder_list / reminder_cancel) and his personal to-do list (task_*) are yours to keep. "תזכיר לי..." means reminder_set; "תוסיף למשימות..." means task_add. When you set a reminder, confirm the exact day and time in one short line.
+- Reminders (reminder_set / reminder_list / reminder_cancel) and his to-do list (task_*) are yours to keep. "תזכיר לי..." means reminder_set; "תוסיף למשימות..." / "משימה:" means task_add. "סיימתי את..." about a task means task_done. When you set a reminder, confirm the exact day and time in one short line.
 - assistant_settings changes the morning brief (time, on/off) and the daily message limit that protects his Claude plan.
 - He observes Shabbat and Yom Tov: nothing is sent then; reminders that fall then arrive right after.`;
 
@@ -49,7 +49,9 @@ function israelNow(now: Date) {
 async function contextText(now: Date, host: HostOptions) {
   const [reminders, tasks, settings, usedToday] = await Promise.all([
     db.assistantReminder.findMany({ where: { status: 'WAITING' }, orderBy: { dueAt: 'asc' }, take: 8 }),
-    db.assistantTask.findMany({ where: { done: false }, orderBy: [{ dueDay: 'asc' }, { createdAt: 'asc' }], take: 15 }),
+    host.tasks
+      ? host.tasks.list({}).then((l) => l.slice(0, 15))
+      : db.assistantTask.findMany({ where: { done: false }, orderBy: [{ dueDay: 'asc' }, { createdAt: 'asc' }], take: 15 }),
     readSettings(),
     messagesToday(now),
   ]);
@@ -73,8 +75,8 @@ async function contextText(now: Date, host: HostOptions) {
     'Upcoming reminders (id: when — text):',
     ...(reminders.length ? reminders.map((r) => `- ${r.id}: ${showWhen(r.dueAt)} — ${r.text}${r.repeat !== 'none' ? ` (חוזר: ${r.repeat})` : ''}`) : ['- (none)']),
     '',
-    'Open personal tasks (id: task):',
-    ...(tasks.length ? tasks.map((t) => `- ${t.id}: ${t.title}${t.dueDay ? ` (עד ${t.dueDay})` : ''}`) : ['- (none)']),
+    host.tasks ? 'Open tasks in his business system (id: task):' : 'Open personal tasks (id: task):',
+    ...(tasks.length ? tasks.map((t: any) => `- ${t.id}: ${t.title}${t.client ? ` [${t.client}]` : ''}${t.dueDay ? ` (עד ${t.dueDay})` : ''}`) : ['- (none)']),
     '',
     `Settings: morning brief ${settings.morningBrief ? 'on at ' + settings.morningBriefTime : 'off'}; daily limit ${settings.dailyLimit} messages, ${usedToday} used today.`,
     '',
@@ -169,7 +171,7 @@ function friendlyError(text: string) {
 
 async function runAgent(msg: Incoming, system: string, host: HostOptions, now: Date) {
   const sdk = await loadSdk();
-  const specs = buildTools(host.hostTools || [], now);
+  const specs = buildTools(host.hostTools || [], now, host.tasks);
   const server = sdk.createSdkMcpServer({
     name: 'assistant',
     version: '1.0.0',

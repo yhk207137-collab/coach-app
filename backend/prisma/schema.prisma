@@ -135,8 +135,9 @@ model MeetingSummary {
 
 model Task {
   id           String      @id @default(cuid())
-  clientId     String
-  client       Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  // Empty = the owner's own task (not about a client), e.g. one added from WhatsApp.
+  clientId     String?
+  client       Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
   meetingId    String?
   meeting      Meeting?    @relation(fields: [meetingId], references: [id])
   projectId    String?
