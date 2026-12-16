@@ -61,7 +61,7 @@ async function contextText(now: Date, host: HostOptions) {
   ]);
   return [
     `Now: ${israelNow(now)}`,
-    `Connected: calendar=${google.calendar ? 'yes' : 'NO'}, gmail=${google.gmail ? 'yes' : 'NO'}, zoom=${(await zoomConfigured()) ? 'yes' : 'NO'}`,
+    `Connected: calendar=${google.calendar ? 'yes' : host.hostTools?.some((t) => t.name === 'calendar_events') ? 'yes, through the app_calendar_* tools (use them for his calendar; never send google_connect_link for the calendar)' : 'NO'}, gmail=${google.gmail ? 'yes' : 'NO'}, zoom=${(await zoomConfigured()) ? 'yes' : 'NO'}`,
     host.hostTools?.length ? `Business app: ${host.hostDescription || 'the owner’s business app'} — use the app_* tools for it.` : 'Business app: not connected.',
     '',
     'What you remember about him (id: fact):',
