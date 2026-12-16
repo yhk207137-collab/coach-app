@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { asyncRouter } from '../lib/asyncRouter';
 import { requireAuth, requireCoach } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { UPLOAD_DIR } from '../lib/uploads';
+import { UPLOAD_DIR, uploadsKept } from '../lib/uploads';
 import { addDays, buildPlan, DAY_RE, israelDay } from '../services/social';
 
 const router = asyncRouter();
@@ -46,7 +46,7 @@ router.get('/', async (req, res) => {
   const from = DAY_RE.test(String(req.query.from || '')) ? String(req.query.from) : addDays(today, -60);
   const to = DAY_RE.test(String(req.query.to || '')) ? String(req.query.to) : addDays(today, 40);
   const posts = await prisma.socialPost.findMany({ where: { day: { gte: from, lte: to } }, orderBy: [{ day: 'asc' }, { platform: 'desc' }, { createdAt: 'asc' }] });
-  res.json({ today, from, to, posts });
+  res.json({ today, from, to, posts, filesKept: uploadsKept });
 });
 
 router.post('/', upload.single('file'), async (req, res) => {

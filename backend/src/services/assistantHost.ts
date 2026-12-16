@@ -11,6 +11,7 @@ import { addToGoogleCalendar, getAuthorizedClient } from './calendar';
 import { sendMeetingConfirmation } from './email';
 import { billNewMeeting } from './meetingBilling';
 import { fromIsraelLocal, toIsraelLocal } from '../assistant/time';
+import { socialFileTools } from './socialFiles';
 
 const TZ = 'Asia/Jerusalem';
 const when = (d: Date) => d.toLocaleString('he-IL', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -119,9 +120,10 @@ async function conflictsWith(start: Date, end: Date) {
 }
 
 export const assistantHostDescription =
-  'the owner’s business system (CRM) for his clients: nonprofits and businesses he guides. It holds clients, their meetings and meeting summaries, tasks, payments, and his social posts (WhatsApp status and LinkedIn).';
+  'the owner’s business system (CRM) for his clients: nonprofits and businesses he guides. It holds clients, their meetings and meeting summaries, tasks, payments, and his social posts (WhatsApp status and LinkedIn) with their pictures and videos. A picture or video he sends you is usually what he put on his status: file it with social_save_file. When he asks what he uploaded on some days, find it (social_find) and send it back (social_send_files).';
 
 export const assistantHostTools: HostTool[] = [
+  ...socialFileTools,
   {
     name: 'find_client',
     kind: 'read',
