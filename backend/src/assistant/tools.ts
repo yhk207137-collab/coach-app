@@ -1,7 +1,7 @@
 // The assistant's hands. Read-only tools are shared with sub-agents; anything that reaches
 // another person in the owner's name becomes a pending action that only the owner's "yes" releases.
 import { z } from 'zod';
-import type { HostTool } from './host';
+import type { HostTool, TaskStore } from './host';
 import { db, kvGet, kvSet } from './store';
 import * as g from './google';
 import { afterQuiet, fromIsraelLocal, isQuietTime, nextOccurrence, showWhen } from './time';
@@ -72,7 +72,7 @@ async function createEventWithLink(input: any) {
 
 // ── The tool set ────────────────────────────────────────────────────────────
 
-export function buildTools(hostTools: HostTool[], turnStartedAt: Date): ToolSpec[] {
+export function buildTools(hostTools: HostTool[], turnStartedAt: Date, store?: TaskStore): ToolSpec[] {
   const runPending = async (kind: string, payload: any) => {
     switch (kind) {
       case 'mail_send':
@@ -253,54 +253,8 @@ export function buildTools(hostTools: HostTool[], turnStartedAt: Date): ToolSpec
       },
     },
 
-    // ── Personal tasks ──
-    {
-      name: 'task_add',
-      description: "Add an item to the owner's personal to-do list.",
-      shape: { title: z.string(), dueDay: z.string().optional().describe('YYYY-MM-DD, optional') },
-      readOnly: false,
-      run: async (i) => {
-        const title = String(i.title || '').trim();
-        if (!title) return { error: 'empty task' };
-        const t = await db.assistantTask.create({ data: { title, dueDay: i.dueDay || null } });
-        return { done: true, id: t.id };
-      },
-    },
-    {
-      name: 'task_list',
-      description: "The owner's personal to-do list. Open items by default; includeDone shows the last week's finished ones too.",
-      shape: { includeDone: z.boolean().optional() },
-      readOnly: true,
-      run: async (i) => {
-        const weekAgo = new Date(Date.now() - 7 * 24 * 3600e3);
-        const rows = await db.assistantTask.findMany({
-          where: i.includeDone ? { OR: [{ done: false }, { doneAt: { gte: weekAgo } }] } : { done: false },
-          orderBy: [{ done: 'asc' }, { dueDay: 'asc' }, { createdAt: 'asc' }],
-        });
-        return rows.map((t) => ({ id: t.id, title: t.title, dueDay: t.dueDay, done: t.done }));
-      },
-    },
-    {
-      name: 'task_done',
-      description: 'Mark a personal task as done (or not done with done=false).',
-      shape: { id: z.string(), done: z.boolean().optional() },
-      readOnly: false,
-      run: async (i) => {
-        const done = i.done !== false;
-        const n = await db.assistantTask.updateMany({ where: { id: i.id }, data: { done, doneAt: done ? new Date() : null } });
-        return n.count ? { done: true } : { error: 'אין משימה כזו' };
-      },
-    },
-    {
-      name: 'task_delete',
-      description: 'Delete a personal task.',
-      shape: { id: z.string() },
-      readOnly: false,
-      run: async (i) => {
-        const n = await db.assistantTask.deleteMany({ where: { id: i.id } });
-        return n.count ? { done: true } : { error: 'אין משימה כזו' };
-      },
-    },
+    // ── Tasks: the business app's task list when it gives one, else the assistant's own ──
+    ...(store ? appTaskTools(store) : personalTaskTools()),
 
     // ── Morning brief and daily limit ──
     {
@@ -399,4 +353,121 @@ export async function runSafely(spec: ToolSpec, input: any): Promise<Out> {
     console.error(`[ASSISTANT] tool ${spec.name} failed:`, (err as any)?.message || err);
     return fail(err);
   }
+}
+
+function personalTaskTools(): ToolSpec[] {
+  return [
+    {
+      name: 'task_add',
+      description: "Add an item to the owner's personal to-do list.",
+      shape: { title: z.string(), dueDay: z.string().optional().describe('YYYY-MM-DD, optional') },
+      readOnly: false,
+      run: async (i) => {
+        const title = String(i.title || '').trim();
+        if (!title) return { error: 'empty task' };
+        const t = await db.assistantTask.create({ data: { title, dueDay: i.dueDay || null } });
+        return { done: true, id: t.id };
+      },
+    },
+    {
+      name: 'task_list',
+      description: "The owner's personal to-do list. Open items by default; includeDone shows the last week's finished ones too.",
+      shape: { includeDone: z.boolean().optional() },
+      readOnly: true,
+      run: async (i) => {
+        const weekAgo = new Date(Date.now() - 7 * 24 * 3600e3);
+        const rows = await db.assistantTask.findMany({
+          where: i.includeDone ? { OR: [{ done: false }, { doneAt: { gte: weekAgo } }] } : { done: false },
+          orderBy: [{ done: 'asc' }, { dueDay: 'asc' }, { createdAt: 'asc' }],
+        });
+        return rows.map((t) => ({ id: t.id, title: t.title, dueDay: t.dueDay, done: t.done }));
+      },
+    },
+    {
+      name: 'task_done',
+      description: 'Mark a personal task as done (or not done with done=false).',
+      shape: { id: z.string(), done: z.boolean().optional() },
+      readOnly: false,
+      run: async (i) => {
+        const done = i.done !== false;
+        const n = await db.assistantTask.updateMany({ where: { id: i.id }, data: { done, doneAt: done ? new Date() : null } });
+        return n.count ? { done: true } : { error: 'אין משימה כזו' };
+      },
+    },
+    {
+      name: 'task_delete',
+      description: 'Delete a personal task.',
+      shape: { id: z.string() },
+      readOnly: false,
+      run: async (i) => {
+        const n = await db.assistantTask.deleteMany({ where: { id: i.id } });
+        return n.count ? { done: true } : { error: 'אין משימה כזו' };
+      },
+    }
+  ];
+}
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function appTaskTools(store: TaskStore): ToolSpec[] {
+  return [
+    {
+      name: 'task_add',
+      description:
+        "Add a task to the owner's task list in his business system (the Tasks page). For a task about a client, give clientId (find it with app_find_client). dueDay when he says when.",
+      shape: {
+        title: z.string(),
+        dueDay: z.string().optional().describe('YYYY-MM-DD, Israel'),
+        clientId: z.string().optional(),
+        notes: z.string().optional(),
+      },
+      readOnly: false,
+      run: async (i) => {
+        const title = String(i.title || '').trim();
+        if (!title) return { error: 'empty task' };
+        return { done: true, task: await store.add({ title, dueDay: DAY_RE.test(i.dueDay || '') ? i.dueDay : null, clientId: i.clientId || null, notes: i.notes || null }) };
+      },
+    },
+    {
+      name: 'task_list',
+      description: "The owner's open tasks (all clients and his own), soonest first. includeDone adds those finished in the last week. clientId narrows to one client.",
+      shape: { includeDone: z.boolean().optional(), clientId: z.string().optional() },
+      readOnly: true,
+      run: async (i) => store.list({ includeDone: !!i.includeDone, clientId: i.clientId || null }),
+    },
+    {
+      name: 'task_done',
+      description: 'Mark a task as done (done=false opens it again).',
+      shape: { id: z.string(), done: z.boolean().optional() },
+      readOnly: false,
+      run: async (i) => ((await store.update(i.id, { status: i.done === false ? 'PENDING' : 'COMPLETED' })) ? { done: true } : { error: 'אין משימה כזו' }),
+    },
+    {
+      name: 'task_update',
+      description: 'Change a task: its title, its due day (dueDay "" removes it), notes, or mark it in progress (status IN_PROGRESS).',
+      shape: {
+        id: z.string(),
+        title: z.string().optional(),
+        dueDay: z.string().optional(),
+        notes: z.string().optional(),
+        status: z.enum(['PENDING', 'IN_PROGRESS', 'COMPLETED']).optional(),
+      },
+      readOnly: false,
+      run: async (i) => {
+        const patch: any = {};
+        if (i.title) patch.title = i.title;
+        if (i.dueDay !== undefined) patch.dueDay = DAY_RE.test(i.dueDay) ? i.dueDay : null;
+        if (i.notes !== undefined) patch.notes = i.notes;
+        if (i.status) patch.status = i.status;
+        const t = await store.update(i.id, patch);
+        return t ? { done: true, task: t } : { error: 'אין משימה כזו' };
+      },
+    },
+    {
+      name: 'task_delete',
+      description: 'Delete a task (only when he asks to delete, not when it is done).',
+      shape: { id: z.string() },
+      readOnly: false,
+      run: async (i) => ((await store.remove(i.id)) ? { done: true } : { error: 'אין משימה כזו' }),
+    },
+  ];
 }

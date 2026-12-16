@@ -67,7 +67,7 @@ export interface MeetingSummary {
 
 export interface Task {
   id: string;
-  clientId: string;
+  clientId?: string | null;
   client?: { fullName: string; id: string };
   meetingId?: string;
   title: string;

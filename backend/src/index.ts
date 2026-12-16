@@ -44,7 +44,7 @@ import invoiceRoutes from './routes/invoices';
 import serviceRoutes from './routes/services';
 import questionnaireRoutes, { questionnairePublicRouter } from './routes/questionnaires';
 import { assistantAdminRouter, mountAssistant } from './assistant';
-import { assistantHostDescription, assistantHostTools } from './services/assistantHost';
+import { assistantHostDescription, assistantHostTools, assistantTaskStore, moveAssistantTasksIntoSystem } from './services/assistantHost';
 import { requireAuth, requireCoach } from './middleware/auth';
 
 const app = express();
@@ -59,7 +59,7 @@ app.use('/api/public/q', express.json({ limit: '300kb' }));
 // The WhatsApp assistant (src/assistant). Mounted before the JSON parser, as it asks. It answers only the owner's number.
 // ASSISTANT_OFF=1 turns it off entirely.
 if (process.env.ASSISTANT_OFF !== '1') {
-  mountAssistant(app, { hostTools: assistantHostTools, hostDescription: assistantHostDescription, whatsapp: 'linked' });
+  mountAssistant(app, { hostTools: assistantHostTools, hostDescription: assistantHostDescription, tasks: assistantTaskStore, whatsapp: 'linked' });
 }
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -205,6 +205,7 @@ async function bootstrap() {
     console.log('[STARTUP] Running prisma db push...');
     execSync('npx prisma db push --skip-generate', { stdio: 'inherit', timeout: 120_000 });
     console.log('[STARTUP] DB schema synced');
+    moveAssistantTasksIntoSystem().catch((e) => console.error('[ASSISTANT] moving tasks failed:', e?.message || e));
   } catch (e) {
     console.error('[STARTUP] prisma db push failed:', e);
   }

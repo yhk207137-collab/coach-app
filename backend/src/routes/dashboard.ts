@@ -255,7 +255,7 @@ router.get('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
       key: `project-start:${p.id}`, kind: 'project-start', title: p.name.trim(), who: p.client.fullName, date, daysLeft, href: `/projects?open=${p.id}`,
     })),
     ...dated(openTasks, (t) => t.dueDate).filter((e) => e.daysLeft <= 30).map(({ x: t, date, daysLeft }) => ({
-      key: `task:${t.id}`, kind: 'task', title: t.title.trim(), who: t.project ? `${t.client.fullName} · ${t.project.name.trim()}` : t.client.fullName, date, daysLeft, href: t.projectId ? `/projects?open=${t.projectId}` : '/tasks',
+      key: `task:${t.id}`, kind: 'task', title: t.title.trim(), who: [t.client?.fullName || 'משימה שלי', t.project?.name.trim()].filter(Boolean).join(' · '), date, daysLeft, href: t.projectId ? `/projects?open=${t.projectId}` : '/tasks',
     })),
     // An offer or a contract already past its date has nothing left to catch, so these start from today.
     ...dated(quotes.filter((q) => q.status === 'SENT'), (q) => q.validUntil).filter((e) => e.daysLeft >= 0 && e.daysLeft <= 30).map(({ x: q, date, daysLeft }) => ({
@@ -340,7 +340,7 @@ router.get('/', requireAuth, requireCoach, async (req: AuthRequest, res) => {
     topClients,
     clients: clientStats,
     meetings: { today: todayMeetings, week: weekMeetings.slice(0, 8), upcoming: upcomingAgenda.slice(0, 12), upcomingTotal: upcomingAgenda.length, needSummary: needSummary.slice(0, 5), needSummaryTotal: needSummary.length, ...meetingStats },
-    tasks: { open: openTasks.length, overdue: overdueTasks.length, week: weekTasks.slice(0, 6).map((t) => ({ id: t.id, title: t.title, dueDate: t.dueDate, clientId: t.clientId, name: t.client.fullName })) },
+    tasks: { open: openTasks.length, overdue: overdueTasks.length, week: weekTasks.slice(0, 6).map((t) => ({ id: t.id, title: t.title, dueDate: t.dueDate, clientId: t.clientId, name: t.client?.fullName || 'משימה שלי' })) },
     projects: {
       active: openProjects.slice(0, 5),
       count: openProjects.length,
