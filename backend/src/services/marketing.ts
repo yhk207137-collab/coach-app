@@ -4,6 +4,7 @@ import path from 'path';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { UPLOAD_DIR } from '../lib/uploads';
+import { ensureLocal } from '../lib/fileStore';
 import { sendEmail, sendingDomainStatus, getResendDeliveryStatus, EmailError, EmailAttachment } from '../lib/email';
 import { renderEmail, renderSubject, FooterInfo, BRAND_COLOR } from './emailRender';
 import { welcomeDesign } from './emailStarters';
@@ -136,6 +137,7 @@ export async function guideAttachment(settings: MarketingSettings): Promise<Emai
   const key = linkKey(settings.guideUrl);
   if (!key.startsWith('/uploads/guide/')) return [];
   try {
+    await ensureLocal(`guide/${path.basename(key)}`);
     const content = await fs.promises.readFile(path.join(UPLOAD_DIR, 'guide', path.basename(key)));
     return [{ filename: GUIDE_FILENAME, content }];
   } catch (e: any) {

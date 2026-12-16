@@ -1,11 +1,11 @@
-import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import { asyncRouter } from '../lib/asyncRouter';
 import { requireAuth, requireCoach } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
-import { UPLOAD_DIR, uploadsKept } from '../lib/uploads';
+import { UPLOAD_DIR } from '../lib/uploads';
+import { dropFile, keepFile, relOf } from '../lib/fileStore';
 import { addDays, buildPlan, DAY_RE, israelDay } from '../services/social';
 
 const router = asyncRouter();
@@ -37,8 +37,11 @@ function fields(body: any) {
 const fileFields = (f?: Express.Multer.File) => (f ? { fileUrl: `/uploads/${f.filename}`, fileName: f.originalname, fileType: f.mimetype } : {});
 function removeFile(url: string | null) {
   if (!url?.startsWith('/uploads/')) return;
-  fs.promises.unlink(path.join(UPLOAD_DIR, path.basename(url))).catch(() => {});
+  dropFile(relOf(url)).catch(() => {});
 }
+const keep = async (f?: Express.Multer.File) => {
+  if (f) await keepFile(f.filename, f.mimetype).catch((e) => console.error('[FILES] keep failed', e?.message || e));
+};
 
 // Everything from `from` to `to` (Israel days). Default: 60 days back to 40 ahead.
 router.get('/', async (req, res) => {
@@ -46,10 +49,11 @@ router.get('/', async (req, res) => {
   const from = DAY_RE.test(String(req.query.from || '')) ? String(req.query.from) : addDays(today, -60);
   const to = DAY_RE.test(String(req.query.to || '')) ? String(req.query.to) : addDays(today, 40);
   const posts = await prisma.socialPost.findMany({ where: { day: { gte: from, lte: to } }, orderBy: [{ day: 'asc' }, { platform: 'desc' }, { createdAt: 'asc' }] });
-  res.json({ today, from, to, posts, filesKept: uploadsKept });
+  res.json({ today, from, to, posts });
 });
 
 router.post('/', upload.single('file'), async (req, res) => {
+  await keep(req.file);
   const data = fields(req.body || {});
   if (!data.platform) return res.status(400).json({ error: 'לא נבחרה רשת' });
   const post = await prisma.socialPost.create({ data: { platform: data.platform, day: data.day || israelDay(new Date()), ...data, planned: req.body?.planned === 'true' || req.body?.planned === true, ...fileFields(req.file) } });
@@ -59,6 +63,7 @@ router.post('/', upload.single('file'), async (req, res) => {
 router.put('/:id', upload.single('file'), async (req, res) => {
   const old = await prisma.socialPost.findUnique({ where: { id: req.params.id } });
   if (!old) return res.status(404).json({ error: 'לא נמצא' });
+  await keep(req.file);
   const data = fields(req.body || {});
   // Marking "up" again keeps the first time it went up.
   if (data.posted && old.posted) delete data.postedAt;
