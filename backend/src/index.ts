@@ -9,7 +9,8 @@ import rateLimit from 'express-rate-limit';
 import cron from 'node-cron';
 import multer from 'multer';
 import { runNightlyBackup } from './services/backup';
-import { UPLOAD_DIR, uploadsKept } from './lib/uploads';
+import { UPLOAD_DIR } from './lib/uploads';
+import { restoreMissing, sweepUploads } from './lib/fileStore';
 import { startMarketingWorker } from './services/marketing';
 import { startGuideMailWorker } from './services/guideMail';
 import { alertsTick } from './services/alerts';
@@ -139,7 +140,8 @@ app.use('/api/', apiLimiter);
 // Serve uploaded files
 // Files sent on WhatsApp and not filed yet are not served.
 app.use('/uploads/inbox', (_req, res) => res.sendStatus(404));
-app.use('/uploads', express.static(UPLOAD_DIR));
+// A file the last deploy wiped from the disk is brought back from the database first.
+app.use('/uploads', restoreMissing, express.static(UPLOAD_DIR));
 
 // Serve built frontend (production)
 const publicDir = path.join(__dirname, '..', 'public');
@@ -173,7 +175,7 @@ app.use('/api/sent-emails', sentEmailRoutes);
 app.use('/api/assistant-admin', requireAuth, requireCoach, assistantAdminRouter());
 
 app.get('/api/health', (_, res) =>
-  res.json({ ok: true, version: (process.env.RAILWAY_GIT_COMMIT_SHA || 'dev').slice(0, 7), filesKept: uploadsKept })
+  res.json({ ok: true, version: (process.env.RAILWAY_GIT_COMMIT_SHA || 'dev').slice(0, 7), files: 'disk + database' })
 );
 
 // The live campaign screen, added to the phone's home screen as its own icon: same app, its own manifest.
@@ -209,6 +211,10 @@ async function bootstrap() {
     execSync('npx prisma db push --skip-generate', { stdio: 'inherit', timeout: 120_000 });
     console.log('[STARTUP] DB schema synced');
     moveAssistantTasksIntoSystem().catch((e) => console.error('[ASSISTANT] moving tasks failed:', e?.message || e));
+    // Every uploaded file is also kept in the database; this copies anything not copied yet.
+    const sweep = () => sweepUploads().catch((e) => console.error('[FILES] sweep failed:', e?.message || e));
+    setTimeout(sweep, 20_000);
+    setInterval(sweep, 5 * 60_000);
   } catch (e) {
     console.error('[STARTUP] prisma db push failed:', e);
   }

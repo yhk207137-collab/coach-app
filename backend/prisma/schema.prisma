@@ -796,3 +796,22 @@ model MailOpen {
 
   @@unique([code, key])
 }
+
+// A copy of every uploaded file (documents, social pictures and videos, the guide, the media library),
+// kept in the database because the server's own disk is wiped on every deploy. Files are cut into
+// pieces of a few MB, so a large video is never held in memory at once. `name` is the path under /uploads.
+model StoredFile {
+  name      String   @id
+  mime      String?
+  size      Int
+  createdAt DateTime @default(now())
+}
+
+model StoredFileChunk {
+  id   String @id @default(cuid())
+  name String
+  idx  Int
+  data Bytes
+
+  @@unique([name, idx])
+}
