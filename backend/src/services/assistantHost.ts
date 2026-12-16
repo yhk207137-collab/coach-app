@@ -5,6 +5,11 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { israelDay, DAY_RE } from './social';
 import type { HostTool } from '../assistant';
+import { google } from 'googleapis';
+import { addToGoogleCalendar, getAuthorizedClient } from './calendar';
+import { sendMeetingConfirmation } from './email';
+import { billNewMeeting } from './meetingBilling';
+import { fromIsraelLocal, toIsraelLocal } from '../assistant/time';
 
 const TZ = 'Asia/Jerusalem';
 const when = (d: Date) => d.toLocaleString('he-IL', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -72,6 +77,44 @@ async function meetingFor(input: { meetingId?: string; clientId?: string }) {
     orderBy: { date: 'desc' },
     include: { summary: true, client: { select: { fullName: true } } },
   });
+}
+
+// ── The owner's Google Calendar, through the system's own Google connection ──────────
+// Anything in his Google Calendar also closes that time on the public "פגישת הקפצה" booking page,
+// which reads Google's free/busy before it offers a time.
+const LOCAL = 'Israel local time, YYYY-MM-DDTHH:mm';
+const MADE_BY = 'whatsapp-assistant';
+
+async function cal() {
+  if (!process.env.GOOGLE_CLIENT_ID) return null;
+  const auth = await getAuthorizedClient().catch(() => null);
+  return auth ? google.calendar({ version: 'v3', auth }) : null;
+}
+const NOT_CONNECTED = { error: 'המערכת לא מחוברת ליומן גוגל. אפשר לחבר במערכת: יומן ← חיבור לגוגל.' };
+
+async function eventsBetween(from: Date, to: Date) {
+  const c = await cal();
+  if (!c) return null;
+  const r = await c.events.list({ calendarId: 'primary', timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: 100 });
+  return (r.data.items || [])
+    .filter((e) => e.status !== 'cancelled' && e.transparency !== 'transparent')
+    .map((e) => {
+      const allDay = !e.start?.dateTime;
+      const start = new Date(e.start?.dateTime || `${e.start?.date}T00:00:00+02:00`);
+      const end = new Date(e.end?.dateTime || `${e.end?.date}T00:00:00+02:00`);
+      return { id: e.id!, title: e.summary || '(ללא כותרת)', start, end, allDay, byAssistant: e.extendedProperties?.private?.by === MADE_BY };
+    });
+}
+const showEvent = (e: { id: string; title: string; start: Date; end: Date; allDay: boolean; byAssistant: boolean }) => ({
+  eventId: e.id,
+  title: e.title,
+  ...(e.allDay ? { allDay: true, day: israelDay(e.start) } : { start: toIsraelLocal(e.start), end: toIsraelLocal(e.end) }),
+  addedByAssistant: e.byAssistant || undefined,
+});
+
+async function conflictsWith(start: Date, end: Date) {
+  const list = await eventsBetween(new Date(+start - DAY), new Date(+end + DAY));
+  return (list || []).filter((e) => !e.allDay && e.start < end && e.end > start).map(showEvent);
 }
 
 export const assistantHostDescription =
@@ -165,6 +208,105 @@ export const assistantHostTools: HostTool[] = [
       const weekStart = israelDay(new Date(Date.now() - 6 * DAY));
       const thisWeek = await prisma.socialPost.count({ where: { posted: true, day: { gte: weekStart } } });
       return { saved: true, filledPlannedSlot: !!slot, day: d, id: post.id, postedLast7Days: thisWeek, link: '/social' };
+    },
+  },
+  {
+    name: 'calendar_events',
+    kind: 'read',
+    description:
+      "What is in the owner's Google Calendar (the system's connection to it) for some days: use it for \"מה יש לי ביום...\", and before adding anything, to see what is free.",
+    input: { from: z.string().describe('First day, YYYY-MM-DD (Israel)'), days: z.number().int().min(1).max(14).default(1) },
+    run: async ({ from, days }) => {
+      const start = fromIsraelLocal(`${DAY_RE.test(from) ? from : israelDay(new Date())}T00:00`);
+      const list = await eventsBetween(start, new Date(+start + (days || 1) * DAY));
+      return list ? list.map(showEvent) : NOT_CONNECTED;
+    },
+  },
+  {
+    name: 'calendar_block_time',
+    kind: 'act',
+    description:
+      'Put something the owner has (a meeting, an appointment, private time) into his Google Calendar, so that time is closed: nobody can book a "פגישת הקפצה" in it. No one is invited. If it overlaps something, nothing is added and the overlap comes back: tell him and add only if he says so (force=true). For a meeting with a client in the system, use calendar_schedule_client_meeting instead.',
+    input: {
+      title: z.string().min(1).describe('As he would want to see it in the calendar, in Hebrew'),
+      start: z.string().describe(LOCAL),
+      durationMinutes: z.number().int().min(5).max(24 * 60),
+      location: z.string().optional(),
+      notes: z.string().optional(),
+      force: z.boolean().optional().describe('Add even though it overlaps (only after he agreed)'),
+    },
+    run: async (input) => {
+      const c = await cal();
+      if (!c) return NOT_CONNECTED;
+      const start = fromIsraelLocal(input.start);
+      if (isNaN(+start)) return { error: 'שעה לא תקינה' };
+      const end = new Date(+start + input.durationMinutes * 60_000);
+      if (!input.force) {
+        const overlap = await conflictsWith(start, end);
+        if (overlap.length) return { added: false, overlapsWith: overlap, instruction: 'Tell the owner what it overlaps and ask whether to add it anyway.' };
+      }
+      const ev = await c.events.insert({
+        calendarId: 'primary',
+        sendUpdates: 'none',
+        requestBody: {
+          summary: input.title,
+          location: input.location,
+          description: [input.notes, 'נוסף מהוואטסאפ דרך העוזר'].filter(Boolean).join('\n\n'),
+          start: { dateTime: start.toISOString(), timeZone: TZ },
+          end: { dateTime: end.toISOString(), timeZone: TZ },
+          extendedProperties: { private: { by: MADE_BY } },
+        },
+      });
+      return { added: true, eventId: ev.data.id, start: toIsraelLocal(start), end: toIsraelLocal(end), closedForBooking: true, link: ev.data.htmlLink };
+    },
+  },
+  {
+    name: 'calendar_remove',
+    kind: 'act',
+    description: 'Remove from his Google Calendar something the assistant added (eventId from calendar_events). Frees that time for booking again. Only events marked addedByAssistant.',
+    input: { eventId: z.string() },
+    run: async ({ eventId }) => {
+      const c = await cal();
+      if (!c) return NOT_CONNECTED;
+      const ev = await c.events.get({ calendarId: 'primary', eventId });
+      if (ev.data.extendedProperties?.private?.by !== MADE_BY) return { error: 'את האירוע הזה העוזר לא הוסיף, אז הוא לא מוחק אותו. אפשר למחוק ביומן גוגל.' };
+      await c.events.delete({ calendarId: 'primary', eventId, sendUpdates: 'none' });
+      return { removed: true };
+    },
+  },
+  {
+    name: 'calendar_schedule_client_meeting',
+    kind: 'needs_approval',
+    description:
+      "Set a meeting with a client of the system: it is saved on the client's page (meetings), put in his Google Calendar (closing the time for booking), and the client gets a Google invite and a confirmation email when they have an email. Check calendar_events first for overlaps.",
+    input: {
+      clientId: z.string(),
+      start: z.string().describe(LOCAL),
+      durationMinutes: z.number().int().min(10).max(600).default(60),
+      type: z.string().default('פגישת ליווי').describe('Kind of meeting, in Hebrew, e.g. פגישת ליווי / פגישת היכרות'),
+      notes: z.string().optional(),
+    },
+    summary: (i: any) => `קביעת פגישה (${i.type || 'פגישת ליווי'}) ב-${String(i.start).replace('T', ' ')} ל-${i.durationMinutes || 60} דקות, עם הזמנה ללקוח`,
+    run: async (input) => {
+      const client = await prisma.client.findUnique({ where: { id: input.clientId } });
+      if (!client) return { error: 'לא נמצא לקוח כזה' };
+      const date = fromIsraelLocal(input.start);
+      if (isNaN(+date)) return { error: 'שעה לא תקינה' };
+      const meeting = await prisma.meeting.create({
+        data: { clientId: client.id, date, duration: input.durationMinutes || 60, type: input.type || 'פגישת ליווי', notes: input.notes },
+      });
+      let googleEventId: string | undefined;
+      try {
+        googleEventId = await addToGoogleCalendar(meeting, client);
+        if (googleEventId) await prisma.meeting.update({ where: { id: meeting.id }, data: { googleEventId } });
+      } catch (e: any) {
+        console.error('[ASSISTANT] Google Calendar failed:', e?.message || e);
+      }
+      if (date > new Date() && client.email) {
+        sendMeetingConfirmation(client.email, client.fullName, meeting).catch((e) => console.error('[EMAIL] Meeting confirmation failed:', e?.message || e));
+      }
+      await billNewMeeting(meeting, client).catch(() => undefined);
+      return { saved: true, client: client.fullName, when: when(date), inGoogleCalendar: !!googleEventId, invited: !!client.email, link: `/clients/${client.id}` };
     },
   },
   {
