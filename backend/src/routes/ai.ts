@@ -1,3 +1,4 @@
+import os from 'os';
 import { Router } from 'express';
 import multer from 'multer';
 import path from 'path';
@@ -5,12 +6,12 @@ import fs from 'fs';
 import { requireAuth, requireCoach, AuthRequest } from '../middleware/auth';
 import { v4 as uuidv4 } from 'uuid';
 import OpenAI from 'openai';
-import { UPLOAD_DIR } from '../lib/uploads';
 
 const router = Router();
 
 const audioStorage = multer.diskStorage({
-  destination: UPLOAD_DIR,
+  // A recording is only transcribed and deleted: kept out of the uploads (which are all stored for good).
+  destination: os.tmpdir(),
   filename: (_, file, cb) => cb(null, `audio-${uuidv4()}${path.extname(file.originalname)}`),
 });
 const audioUpload = multer({ storage: audioStorage, limits: { fileSize: 100 * 1024 * 1024 } });

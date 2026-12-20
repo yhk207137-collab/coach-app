@@ -24,6 +24,8 @@ import ContractsPage from './pages/Contracts';
 import SignContract from './pages/Contracts/SignContract';
 import ReviewQuote from './pages/Quotes/ReviewQuote';
 import LeadsPage from './pages/Leads';
+import PartnersPage from './pages/Partners';
+import PartnerDetail from './pages/Partners/PartnerDetail';
 import ConsultsPage from './pages/Consults';
 import SocialPage from './pages/Social';
 import ServicesPage from './pages/Services';
@@ -106,6 +108,8 @@ export default function App() {
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/contracts" element={<ContractsPage />} />
           <Route path="/leads" element={<LeadsPage />} />
+          <Route path="/partners" element={<PartnersPage />} />
+          <Route path="/partners/:id" element={<PartnerDetail />} />
           <Route path="/consults" element={<ConsultsPage />} />
           <Route path="/social" element={<SocialPage />} />
           <Route path="/services" element={<ServicesPage />} />

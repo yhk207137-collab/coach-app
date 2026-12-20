@@ -6,6 +6,7 @@ import { requireAuth, requireCoach, AuthRequest } from '../middleware/auth';
 import { v4 as uuidv4 } from 'uuid';
 import fs from 'fs';
 import { UPLOAD_DIR } from '../lib/uploads';
+import { dropFile, keepFile } from '../lib/fileStore';
 
 const router = Router();
 
@@ -38,6 +39,7 @@ const upload = multer({
 router.post('/upload', requireAuth, requireCoach, upload.single('file'), async (req: AuthRequest, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+    await keepFile(req.file.filename, req.file.mimetype).catch((e) => console.error('[FILES] keep failed', e?.message || e));
     const { clientId, summaryId } = req.body;
 
     const doc = await prisma.document.create({
@@ -81,6 +83,7 @@ router.delete('/:id', requireAuth, requireCoach, async (req: AuthRequest, res) =
 
     const filePath = path.join(UPLOAD_DIR, path.basename(doc.url));
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    await dropFile(path.basename(doc.url)).catch(() => undefined);
 
     await prisma.document.delete({ where: { id: req.params.id } });
     res.json({ ok: true });

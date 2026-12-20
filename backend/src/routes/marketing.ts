@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireCoach, AuthRequest } from '../middleware/auth';
 import { UPLOAD_DIR } from '../lib/uploads';
+import { dropFile, keepFile, relOf } from '../lib/fileStore';
 import { sendEmail, sendingDomainStatus, EmailError, fromEmailAddress } from '../lib/email';
 import { STARTERS, StarterKey } from '../services/emailStarters';
 import { gmailConnectUrl } from '../services/gmailInbox';
@@ -261,6 +262,7 @@ router.get('/media', async (_req, res) => {
 
 router.post('/media', mediaUpload.single('file'), async (req: AuthRequest, res) => {
   if (!req.file) return res.status(400).json({ error: 'אפשר להעלות רק תמונות (JPG, PNG, GIF, WEBP) עד 5MB' });
+  await keepFile(`media/${req.file.filename}`, req.file.mimetype).catch((e) => console.error('[FILES] keep failed', e?.message || e));
   const width = parseInt(String(req.body.width || '')) || null;
   const height = parseInt(String(req.body.height || '')) || null;
   const media = await prisma.media.create({
@@ -280,7 +282,7 @@ router.delete('/media/:id', async (req, res) => {
   const media = await prisma.media.findUnique({ where: { id: req.params.id } });
   if (!media) return res.status(404).json({ error: 'לא נמצא' });
   await prisma.media.delete({ where: { id: media.id } });
-  fs.rm(path.join(MEDIA_DIR, path.basename(media.filename)), { force: true }, () => {});
+  dropFile(`media/${path.basename(media.filename)}`).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -297,12 +299,13 @@ const guideUpload = multer({
 const removeHostedGuide = (url: string) => {
   try {
     const p = new URL(url).pathname;
-    if (p.startsWith('/uploads/guide/')) fs.rm(path.join(GUIDE_DIR, path.basename(p)), { force: true }, () => {});
+    if (p.startsWith('/uploads/guide/')) dropFile(relOf(p)).catch(() => {});
   } catch { /* not ours */ }
 };
 
 router.post('/guide', guideUpload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'אפשר להעלות רק קובץ PDF, עד 25MB' });
+  await keepFile(`guide/${req.file.filename}`, 'application/pdf').catch((e) => console.error('[FILES] keep failed', e?.message || e));
   const previous = (await getMarketingSettings()).guideUrl;
   // multer reads the multipart filename as latin1; Hebrew names need re-decoding.
   const name = Buffer.from(req.file.originalname, 'latin1').toString('utf8').replace(/\.pdf$/i, '');

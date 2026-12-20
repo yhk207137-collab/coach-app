@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { UPLOAD_DIR } from '../lib/uploads';
+import { dropFile, ensureLocal, keepFile, relOf } from '../lib/fileStore';
 import { addDays, DAY_RE, israelDay } from './social';
 import type { HostTool } from '../assistant';
 import type { FileInbox } from '../assistant/host';
@@ -102,6 +103,7 @@ export const socialFileTools: HostTool[] = [
       const name = `${uuidv4()}${path.extname(f.id)}`;
       await fs.promises.rename(f.path, path.join(UPLOAD_DIR, name));
       await fs.promises.unlink(`${f.path}.json`).catch(() => undefined);
+      await keepFile(name, f.mime);
       const fileData = { fileUrl: `/uploads/${name}`, fileName: f.name || name, fileType: f.mime };
       const went = d <= today;
       if (post) {
@@ -110,7 +112,7 @@ export const socialFileTools: HostTool[] = [
           where: { id: post.id },
           data: { ...fileData, ...(text && !post.text.trim() ? { text } : {}), ...(went && !post.posted ? { posted: true, postedAt: new Date() } : {}) },
         });
-        if (oldUrl?.startsWith('/uploads/')) fs.promises.unlink(path.join(UPLOAD_DIR, path.basename(oldUrl))).catch(() => undefined);
+        if (oldUrl?.startsWith('/uploads/')) dropFile(relOf(oldUrl)).catch(() => undefined);
       } else {
         post = await prisma.socialPost.create({ data: { platform, day: d, text: text || '', posted: went, postedAt: went ? new Date() : null, ...fileData } });
       }
@@ -153,7 +155,7 @@ export const socialFileTools: HostTool[] = [
       for (const p of posts) {
         const local = p.fileUrl?.startsWith('/uploads/') ? path.join(UPLOAD_DIR, path.basename(p.fileUrl)) : null;
         if (!local) { missing.push({ id: p.id, day: p.day, why: 'no file' }); continue; }
-        if (!fs.existsSync(local)) { missing.push({ id: p.id, day: p.day, why: 'the file is no longer on the server' }); continue; }
+        if (!(await ensureLocal(relOf(p.fileUrl)))) { missing.push({ id: p.id, day: p.day, why: 'the file is no longer on the server' }); continue; }
         const caption = [`${PLATFORM_HE[p.platform] || p.platform} · ${p.day.split('-').reverse().join('.')}`, p.text.slice(0, 900)].filter(Boolean).join('\n');
         const ok = await sendFileToOwner({ path: local, mime: p.fileType || 'application/octet-stream', name: p.fileName || undefined, caption });
         if (!ok) return { error: 'הוואטסאפ של העוזר לא מחובר כרגע', sent };

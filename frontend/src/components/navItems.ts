@@ -3,7 +3,7 @@
 import {
   Users, Calendar, CheckSquare, CreditCard, FolderOpen, Sparkles, CalendarDays,
   BarChart2, FileText, FolderKanban, FileSignature, Target, Package, Mail, BookUser,
-  Megaphone, Wallet, CalendarClock, Activity, CalendarCheck, MailCheck, Share2, Bot,
+  Megaphone, Wallet, CalendarClock, Activity, CalendarCheck, MailCheck, Share2, Bot, Handshake,
 } from 'lucide-react';
 
 export interface NavItem { to: string; icon: any; label: string }
@@ -14,6 +14,7 @@ export const GROUPS: NavGroup[] = [
     key: 'sales', label: 'מכירות ושיווק', icon: Megaphone,
     items: [
       { to: '/leads', icon: Target, label: 'לידים – CRM' },
+      { to: '/partners', icon: Handshake, label: 'שיתופי פעולה' },
       { to: '/consults', icon: CalendarCheck, label: 'פגישות הקפצה' },
       { to: '/quotes', icon: FileText, label: 'הצעות מחיר' },
       { to: '/contracts', icon: FileSignature, label: 'חוזים' },
