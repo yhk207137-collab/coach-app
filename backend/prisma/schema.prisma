@@ -93,6 +93,10 @@ model Client {
   contracts      Contract[]
   invoices       Invoice[]
   questionnaires Questionnaire[]
+  // The partner who sent this client (see Partner), for knowing which partnerships bring work.
+  referredById   String?
+  referredBy     Partner?        @relation("PartnerReferrals", fields: [referredById], references: [id], onDelete: SetNull)
+  partnerDeals   PartnerDeal[]
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 }
@@ -814,4 +818,86 @@ model StoredFileChunk {
   data Bytes
 
   @@unique([name, idx])
+}
+
+// ── Partnerships (שיתופי פעולה) ─────────────────────────────────────────────
+// People who meet nonprofit managers before they come to the owner (accountants, lawyers, funds,
+// courses, groups...). Categories are the map of where clients are; partners are the people;
+// activities are what was said; deals are what was agreed, by each side, money included.
+enum PartnerStage {
+  TARGET // on my list, not contacted yet
+  CONTACTED // I reached out, no answer yet
+  TALKING // in conversation
+  AGREED // we agreed on something
+  ACTIVE // the partnership is working
+  PAUSED // later
+  DECLINED // not relevant / said no
+}
+
+model PartnerCategory {
+  id        String    @id @default(cuid())
+  name      String
+  why       String? // why its people meet my clients
+  pitch     String? // the opening message for this kind of partner; {שם} is replaced by the name
+  order     Int       @default(0)
+  partners  Partner[]
+  createdAt DateTime  @default(now())
+}
+
+model Partner {
+  id            String            @id @default(cuid())
+  name          String
+  org           String?
+  role          String?
+  phone         String?
+  email         String?
+  categoryId    String?
+  category      PartnerCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  stage         PartnerStage      @default(TARGET)
+  hot           Boolean           @default(false) // marked as important to reach
+  source        String? // how I know him / who connected us
+  notes         String?
+  nextStep      String?
+  nextDate      DateTime?
+  lastContactAt DateTime?
+  activities    PartnerActivity[]
+  deals         PartnerDeal[]
+  referrals     Client[]          @relation("PartnerReferrals")
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([stage])
+  @@index([nextDate])
+}
+
+model PartnerActivity {
+  id        String   @id @default(cuid())
+  partnerId String
+  partner   Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  kind      String // CALL, MEETING, WHATSAPP, EMAIL, NOTE
+  text      String
+  at        DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@index([partnerId, at])
+}
+
+// One thing agreed: what I do for him (side ME) or what he does for me (side THEM).
+// A PAYMENT with side ME is money I owe him; with side THEM, money he owes me.
+model PartnerDeal {
+  id        String    @id @default(cuid())
+  partnerId String
+  partner   Partner   @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  side      String // ME | THEM
+  kind      String // PAYMENT, PROMOTION, REFERRAL, EVENT, CONTENT, OTHER
+  text      String
+  amount    Float?
+  dueDate   DateTime?
+  done      Boolean   @default(false)
+  doneAt    DateTime?
+  clientId  String?
+  client    Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  createdAt DateTime  @default(now())
+
+  @@index([partnerId])
 }

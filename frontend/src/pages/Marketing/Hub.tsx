@@ -9,6 +9,7 @@ import clsx from 'clsx';
 import { format } from 'date-fns';
 import {
   Activity, Mail, MailCheck, BookUser, Share2, Target, CalendarCheck, FileText, FileSignature, ChevronLeft, Plus, Loader2,
+  Handshake,
 } from 'lucide-react';
 import api from '../../services/api';
 import type { Promotion } from './Promotions';
@@ -28,6 +29,7 @@ const TOOLS = [
   { to: '/marketing/sent', icon: MailCheck, label: 'מיילים שנשלחו', note: 'כל מייל שיצא מהמערכת' },
   { to: '/marketing/contacts', icon: BookUser, label: 'אנשי קשר לדיוור', note: 'הרשימה, תגיות וייבוא' },
   { to: '/social', icon: Share2, label: 'רשתות חברתיות', note: 'סטטוס וואטסאפ ולינקדאין: מה מתוכנן ומה עלה' },
+  { to: '/partners', icon: Handshake, label: 'שיתופי פעולה', note: 'מי פוגש את מנהלי העמותות לפניי: פניות, שיחות והסכמות' },
   { to: '/leads', icon: Target, label: 'לידים', note: 'מי פנה ומה השלב הבא' },
   { to: '/consults', icon: CalendarCheck, label: 'פגישות הקפצה', note: 'שיחות שנקבעו מהדף' },
   { to: '/quotes', icon: FileText, label: 'הצעות מחיר', note: '' },

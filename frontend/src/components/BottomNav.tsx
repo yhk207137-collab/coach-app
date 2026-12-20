@@ -8,7 +8,7 @@ import {
   ListTodo,
 } from 'lucide-react';
 
-const MARKETING = ['/marketing', '/social', '/leads', '/consults'];
+const MARKETING = ['/marketing', '/social', '/leads', '/partners', '/consults'];
 const CLIENTS = ['/clients', '/meetings', '/projects', '/tasks', '/documents'];
 const startsWithAny = (path: string, list: string[]) => list.some((p) => path === p || path.startsWith(`${p}/`));
 
