@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireCoach } from '../middleware/auth';
+import { leadToClient } from '../services/crmFlow';
+import { sendClientWelcomeEmail } from '../services/email';
 
 const router = Router();
 
@@ -35,6 +37,24 @@ router.put('/:id', requireAuth, requireCoach, async (req, res) => {
     });
     res.json(lead);
   } catch { res.status(500).json({ error: 'Server error' }); }
+});
+
+router.post('/:id/to-client', requireAuth, requireCoach, async (req, res) => {
+  try {
+    const lead = await prisma.lead.findUnique({ where: { id: req.params.id } });
+    if (!lead) return res.status(404).json({ error: 'הליד לא נמצא' });
+    if (!lead.email && !lead.phone) return res.status(400).json({ error: 'צריך טלפון או מייל כדי לפתוח לקוח' });
+    const done = await leadToClient(lead.id);
+    if (!done) return res.status(404).json({ error: 'הליד לא נמצא' });
+    if (req.body?.welcome === true && !done.existed && done.client.email) {
+      sendClientWelcomeEmail(done.client.email, done.client.fullName)
+        .catch((e) => console.error('[EMAIL] Client welcome failed:', e?.message || e));
+    }
+    res.json({ clientId: done.client.id, existed: done.existed });
+  } catch (err: any) {
+    console.error('[LEADS] to client failed:', err?.message || err);
+    res.status(500).json({ error: 'ההמרה ללקוח נכשלה' });
+  }
 });
 
 router.delete('/:id', requireAuth, requireCoach, async (req, res) => {
