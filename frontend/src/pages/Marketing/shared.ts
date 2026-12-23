@@ -80,6 +80,8 @@ export interface Contact {
   consentMethod?: string | null;
   unsubscribedAt: string | null;
   createdAt: string;
+  // Where this person stands in the CRM (same email or phone)
+  crm: { leadId: string | null; leadStage: string | null; clientId: string | null };
 }
 
 export interface MarketingSettings {

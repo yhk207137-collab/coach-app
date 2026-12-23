@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import clsx from 'clsx';
@@ -229,6 +229,63 @@ function FirstNameCell({ contact, onSaved }: { contact: Contact; onSaved: () => 
   );
 }
 
+const LEAD_REASONS = [
+  { key: 'call', label: 'התקשר אליי' },
+  { key: 'meeting', label: 'קבענו פגישה' },
+  { key: 'reply', label: 'ענה למייל' },
+  { key: 'other', label: 'אחר' },
+];
+
+function CrmBadge({ crm }: { crm: Contact['crm'] }) {
+  if (crm.clientId) return <span className="badge bg-emerald-100 text-emerald-700">לקוח</span>;
+  if (crm.leadId) return <span className="badge bg-amber-100 text-amber-800">{crm.leadStage === 'LOST' ? 'ליד שלא נסגר' : 'ליד'}</span>;
+  return <span className="text-slate-400">—</span>;
+}
+
+// Contact → lead → client: where the person stands, and the next step.
+function CrmStep({ contact, onDone }: { contact: Contact; onDone: () => void }) {
+  const navigate = useNavigate();
+  const [form, setForm] = useState<{ reason: string; phone: string; company: string; note: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { crm } = contact;
+  const send = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/marketing/contacts/${contact.id}/to-lead`, form);
+      toast.success(data.existed ? 'כבר היה ליד כזה, והפרטים נוספו אליו' : 'נפתח ליד חדש');
+      onDone();
+      navigate(`/leads?open=${data.leadId}`);
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'לא הצלחתי לפתוח ליד');
+      setBusy(false);
+    }
+  };
+  if (crm.clientId) return <button type="button" onClick={() => navigate(`/clients/${crm.clientId}`)} className="btn-secondary w-full justify-center">כבר לקוח שלך · לכרטיס הלקוח</button>;
+  if (crm.leadId && crm.leadStage !== 'LOST') return <button type="button" onClick={() => navigate(`/leads?open=${crm.leadId}`)} className="btn-secondary w-full justify-center">כבר ליד · לכרטיס הליד</button>;
+  if (!form) return <button type="button" onClick={() => setForm({ reason: 'call', phone: contact.phone || '', company: '', note: '' })} className="btn-primary w-full justify-center"><UserPlus className="w-4 h-4" /> להפוך לליד</button>;
+  return (
+    <div className="rounded-xl border border-primary-200 bg-primary-50/40 p-4 space-y-3">
+      <p className="font-semibold text-slate-800 text-sm">מה קרה איתו?</p>
+      <div className="flex flex-wrap gap-2">
+        {LEAD_REASONS.map((r) => (
+          <button key={r.key} type="button" aria-pressed={form.reason === r.key} onClick={() => setForm({ ...form, reason: r.key })}
+            className={clsx('px-3 py-1.5 rounded-full border text-sm', form.reason === r.key ? 'bg-primary-600 border-primary-600 text-white' : 'bg-white border-slate-200 text-slate-700')}>{r.label}</button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div><label className="label" htmlFor="lead-phone">טלפון</label><input id="lead-phone" className="input" dir="ltr" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+        <div><label className="label" htmlFor="lead-company">שם העמותה</label><input id="lead-company" className="input" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} /></div>
+      </div>
+      <div><label className="label" htmlFor="lead-note">הערה (לא חובה)</label><textarea id="lead-note" className="input min-h-[60px]" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></div>
+      <div className="flex gap-2">
+        <button type="button" disabled={busy} onClick={send} className="btn-primary">{busy ? 'פותח...' : 'פתיחת ליד'}</button>
+        <button type="button" onClick={() => setForm(null)} className="btn-secondary">ביטול</button>
+      </div>
+      <p className="text-xs text-slate-500">הוא נשאר ברשימת התפוצה כמו שהיה.</p>
+    </div>
+  );
+}
+
 export function ContactDrawer({ id, tags, onClose, onChanged }: { id: string; tags: string[]; onClose: () => void; onChanged: () => void }) {
   const qc = useQueryClient();
   const { data: c, isLoading } = useQuery<Contact & { sends: any[]; visits: PageVisit[] }>({
@@ -265,6 +322,8 @@ export function ContactDrawer({ id, tags, onClose, onChanged }: { id: string; ta
               </div>
               <span className={clsx('badge mr-auto', CONTACT_STATUS[c.status].cls)}>{CONTACT_STATUS[c.status].label}</span>
             </div>
+
+            <CrmStep contact={c} onDone={() => { qc.invalidateQueries({ queryKey: ['contact', id] }); qc.invalidateQueries({ queryKey: ['leads'] }); onChanged(); }} />
 
             {edit ? (
               <div className="space-y-3">
@@ -482,6 +541,7 @@ export default function ContactsPage() {
                   <th className="table-header">איש קשר</th>
                   <th className="table-header" title="השם שמופיע בפתיחת המייל. אם הוא לא נכון, כותבים מעליו">שם פרטי במייל</th>
                   <th className="table-header">סטטוס</th>
+                  <th className="table-header">ליד / לקוח</th>
                   <th className="table-header">תגיות</th>
                   <th className="table-header">מקור</th>
                   <th className="table-header">הצטרף</th>
@@ -498,6 +558,7 @@ export default function ContactsPage() {
                     </td>
                     <td className="table-cell" onClick={(e) => e.stopPropagation()}><FirstNameCell contact={c} onSaved={refresh} /></td>
                     <td className="table-cell"><span className={clsx('badge', CONTACT_STATUS[c.status].cls)}>{CONTACT_STATUS[c.status].label}</span></td>
+                    <td className="table-cell text-sm"><CrmBadge crm={c.crm} /></td>
                     <td className="table-cell"><div className="flex flex-wrap gap-1 max-w-xs">{c.tags.map((t) => <span key={t} className="px-2 py-0.5 rounded-full bg-primary-50 text-primary-700 text-xs">{t}</span>)}</div></td>
                     <td className="table-cell text-sm text-slate-500">{c.source || '—'}</td>
                     <td className="table-cell text-sm text-slate-500">{format(new Date(c.createdAt), 'd/M/yyyy')}</td>
