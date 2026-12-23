@@ -39,6 +39,7 @@ import AlertsPage from './pages/Alerts';
 import CampaignEditor from './pages/Marketing/Editor';
 import Unsubscribe from './pages/Unsubscribe';
 import FillQuestionnaire from './pages/Questionnaire/Fill';
+import PromoReport from './pages/PromoReport';
 import MorePage from './pages/More';
 import AssistantPage from './pages/Assistant';
 import MarketingHub from './pages/Marketing/Hub';
@@ -129,6 +130,7 @@ export default function App() {
         <Route path="/sign-contract/:id" element={<SignContract />} />
         <Route path="/review-quote/:id" element={<ReviewQuote />} />
         <Route path="/q/:token" element={<FillQuestionnaire />} />
+        <Route path="/r/:token" element={<PromoReport />} />
 
         <Route
           path="/portal"

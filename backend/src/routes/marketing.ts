@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Request } from 'express';
 import { asyncRouter } from '../lib/asyncRouter';
 import multer from 'multer';
@@ -687,12 +688,60 @@ export async function promoStats(codes: string[]) {
   return out;
 }
 
+// Day by day (Israel days) for one code: unique visitors and the people who signed up through it.
+export async function promoDaily(code: string) {
+  const [visits, signups] = await Promise.all([
+    prisma.$queryRaw<{ day: string; n: number }[]>`
+      SELECT to_char("createdAt" AT TIME ZONE 'Asia/Jerusalem', 'YYYY-MM-DD') AS day, count(DISTINCT "visitorId")::int AS n FROM "PageVisit"
+      WHERE lower(source) = ${code} AND page NOT LIKE '%/thank-you%' AND page NOT LIKE '%/pgisha%' AND page NOT LIKE '%/book%'
+      GROUP BY 1`,
+    prisma.$queryRaw<{ day: string; n: number }[]>`
+      WITH a AS (
+        SELECT c.id, c."createdAt" FROM "Contact" c WHERE lower(c.source) = ${code}
+        UNION
+        SELECT c.id, c."createdAt" FROM "PageVisit" v JOIN "Contact" c ON c.id = v."contactId"
+        WHERE lower(v.source) = ${code} AND v."createdAt" <= c."createdAt" + interval '2 minutes'
+      )
+      SELECT to_char("createdAt" AT TIME ZONE 'Asia/Jerusalem', 'YYYY-MM-DD') AS day, count(DISTINCT id)::int AS n FROM a GROUP BY 1`,
+  ]);
+  const days = new Map<string, { day: string; visitors: number; signups: number }>();
+  const at = (day: string) => days.get(day) || days.set(day, { day, visitors: 0, signups: 0 }).get(day)!;
+  for (const v of visits) at(v.day).visitors = v.n;
+  for (const v of signups) at(v.day).signups = v.n;
+  return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/** Cost per result, rounded to whole shekels (null when there is no cost or no result yet). */
+const per = (cost: number | null, n: number) => (cost && n > 0 ? Math.round((cost / n) * 10) / 10 : null);
+
+/** What the advertiser sees: numbers only, nobody's name or address. */
+export async function promoReport(token: string) {
+  const p = await prisma.promotion.findFirst({ where: { reportToken: token } });
+  if (!p) return null;
+  const [stats, mail, daily] = await Promise.all([promoStats([p.code]), mailStats([p.code]), promoDaily(p.code)]);
+  const s = { ...stats.get(p.code)!, ...mail.get(p.code)! };
+  return {
+    name: p.name,
+    day: israelDay(p.date),
+    visitors: s.visitors,
+    signups: s.signups,
+    downloads: s.downloads,
+    mailReaders: s.mailReaders,
+    cost: p.cost,
+    cpl: per(p.cost, s.signups),
+    costPerDownload: per(p.cost, s.downloads),
+    costPerClick: per(p.cost, s.visitors),
+    daily,
+    at: new Date().toISOString(),
+  };
+}
+
 router.get('/promotions', async (_req, res) => {
   const [rows, defaultUrl] = await Promise.all([prisma.promotion.findMany({ orderBy: [{ date: 'desc' }, { createdAt: 'desc' }] }), defaultLandingUrl()]);
   const [stats, mail] = await Promise.all([promoStats(rows.map((r) => r.code)), mailStats(rows.map((r) => r.code))]);
   res.json({
     defaultUrl,
-    promotions: rows.map((r) => ({ ...r, day: israelDay(r.date), link: promoLink(r.url, r.code), ...stats.get(r.code)!, ...mail.get(r.code)! })),
+    promotions: rows.map((r) => ({ ...r, day: israelDay(r.date), link: promoLink(r.url, r.code), ...stats.get(r.code)!, ...mail.get(r.code)!, cpl: per(r.cost, stats.get(r.code)!.signups) })),
   });
 });
 
@@ -709,13 +758,13 @@ router.post('/promotions', async (req, res) => {
     if (RESERVED_CODES.has(code)) return res.status(400).json({ error: 'הקוד הזה כבר בשימוש של המערכת, בחר אחר' });
     if (await prisma.promotion.findUnique({ where: { code } })) return res.status(400).json({ error: 'כבר יש פרסום עם הקוד הזה' });
   } else code = await newPromoCode(name);
-  const row = await prisma.promotion.create({ data: { name, code, url, date, note: String(req.body.note || '').trim().slice(0, 300) || null } });
+  const row = await prisma.promotion.create({ data: { name, code, url, date, note: String(req.body.note || '').trim().slice(0, 300) || null, cost: (() => { const n = parseFloat(String(req.body.cost || '').replace(/[^\d.]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; })() } });
   res.json({ ...row, day: israelDay(row.date), link: promoLink(row.url, row.code) });
 });
 
 // The code stays as it was: the link is already out in the world.
 router.put('/promotions/:id', async (req, res) => {
-  const data: { name?: string; date?: Date; note?: string | null } = {};
+  const data: { name?: string; date?: Date; note?: string | null; cost?: number | null } = {};
   if (req.body.name !== undefined) {
     const name = String(req.body.name).trim().slice(0, 80);
     if (!name) return res.status(400).json({ error: 'צריך לתת לפרסום שם' });
@@ -727,8 +776,25 @@ router.put('/promotions/:id', async (req, res) => {
     data.date = date;
   }
   if (req.body.note !== undefined) data.note = String(req.body.note || '').trim().slice(0, 300) || null;
+  if (req.body.cost !== undefined) {
+    const n = parseFloat(String(req.body.cost).replace(/[^\d.]/g, ''));
+    data.cost = Number.isFinite(n) && n > 0 ? n : null;
+  }
   const row = await prisma.promotion.update({ where: { id: req.params.id }, data });
   res.json(row);
+});
+
+// The advertiser's report: a link that shows this promotion's numbers, without logging in. Made once, kept until revoked.
+router.post('/promotions/:id/report', async (req, res) => {
+  const p = await prisma.promotion.findUnique({ where: { id: req.params.id } });
+  if (!p) return res.status(404).json({ error: 'הפרסום לא נמצא' });
+  const row = p.reportToken ? p : await prisma.promotion.update({ where: { id: p.id }, data: { reportToken: crypto.randomBytes(12).toString('base64url') } });
+  res.json({ reportToken: row.reportToken });
+});
+
+router.delete('/promotions/:id/report', async (req, res) => {
+  await prisma.promotion.update({ where: { id: req.params.id }, data: { reportToken: null } });
+  res.json({ ok: true });
 });
 
 router.delete('/promotions/:id', async (req, res) => {

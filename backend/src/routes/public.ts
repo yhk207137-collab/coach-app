@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
 import { asyncRouter } from '../lib/asyncRouter';
-import { normalizeEmail } from './marketing';
+import { normalizeEmail, promoReport } from './marketing';
 import { enqueueWelcome, sendGuideAgain, verifyClick, getMarketingSettings, isGuideUrl } from '../services/marketing';
 import { safeUrl } from '../services/emailRender';
 import { isWidgetToken, widgetNumbers, widgetHtml } from '../services/liveWidget';
@@ -141,6 +141,16 @@ publicRouter.post('/resubscribe/:token', async (req, res) => {
 });
 
 // ── /api/t (open pixel, click redirect, landing-page visits) ────────────────
+
+// The advertiser's report of one promotion (numbers only), at /r/<token>.
+publicRouter.get('/promo-report/:token', async (req, res) => {
+  const token = String(req.params.token || '');
+  if (!/^[A-Za-z0-9_-]{10,40}$/.test(token)) return res.status(404).json({ error: 'not found' });
+  const r = await promoReport(token);
+  if (!r) return res.status(404).json({ error: 'not found' });
+  res.set('Cache-Control', 'no-store');
+  res.json(r);
+});
 
 export const trackingRouter = asyncRouter();
 

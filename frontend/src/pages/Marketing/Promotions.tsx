@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { Megaphone, Plus, Copy, Loader2, X, Pencil, Trash2, Link2, MailPlus, AlertTriangle, CheckCircle2, RefreshCw, Mail } from 'lucide-react';
+import { Megaphone, Plus, Copy, Loader2, X, Pencil, Trash2, Link2, MailPlus, AlertTriangle, CheckCircle2, RefreshCw, Mail, BarChart3, ExternalLink } from 'lucide-react';
 import clsx from 'clsx';
 import api from '../../services/api';
 import { useLinkFlag } from '../../hooks/useLinkFlag';
@@ -15,6 +15,8 @@ export interface Promotion {
   visitors: number; signups: number; downloads: number;
   // The publisher's email that carries the link: estimated readers who opened it, and all opens.
   mailReaders: number; mailOpens: number;
+  // What it cost (₪), the cost per lead, and the advertiser's report link (/r/<token>) when made.
+  cost: number | null; cpl: number | null; reportToken: string | null;
 }
 
 const today = () => format(new Date(), 'yyyy-MM-dd');
@@ -32,14 +34,14 @@ async function copyLink(html: string, text: string) {
 }
 
 function PromotionModal({ promo, defaultUrl, onClose, onSaved }: { promo: Promotion | null; defaultUrl: string; onClose: () => void; onSaved: (p?: Promotion) => void }) {
-  const [form, setForm] = useState({ name: promo?.name || '', date: promo?.day || today(), note: promo?.note || '', url: promo?.url || defaultUrl, code: promo?.code || '' });
+  const [form, setForm] = useState({ name: promo?.name || '', date: promo?.day || today(), note: promo?.note || '', url: promo?.url || defaultUrl, code: promo?.code || '', cost: promo?.cost ? String(promo.cost) : '' });
   const [saving, setSaving] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
       if (promo) {
-        await api.put(`/marketing/promotions/${promo.id}`, { name: form.name, date: form.date, note: form.note });
+        await api.put(`/marketing/promotions/${promo.id}`, { name: form.name, date: form.date, note: form.note, cost: form.cost });
         toast.success('נשמר');
         onSaved();
       } else {
@@ -80,6 +82,10 @@ function PromotionModal({ promo, defaultUrl, onClose, onSaved }: { promo: Promot
               <input className="input" dir="ltr" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />
             </div>
           )}
+          <div>
+            <label className="label">כמה עלה הפרסום (₪) <span className="text-slate-400 font-normal">(לא חובה)</span></label>
+            <input className="input" inputMode="decimal" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value.replace(/[^\d.]/g, '') })} placeholder="לחישוב עלות לליד (CPL)" data-cost />
+          </div>
           <div><label className="label">הערה</label><textarea className="input min-h-[60px]" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="איפה פורסם, כמה עלה, מה היה כתוב..." /></div>
           {promo && <p className="text-xs text-slate-400">הקישור עצמו לא משתנה, כדי שכל מי שכבר קיבל אותו ימשיך להיספר.</p>}
         </div>
@@ -124,6 +130,7 @@ export default function PromotionsCard() {
   useEffect(() => { if (newFromLink) setEditing('new'); }, [newFromLink]);
   const [created, setCreated] = useState<Promotion | null>(null);
   const [mailFor, setMailFor] = useState<Promotion | null>(null);
+  const [reportFor, setReportFor] = useState<Promotion | null>(null);
   const { data, isLoading } = useQuery<{ defaultUrl: string; promotions: Promotion[] }>({
     queryKey: ['marketing-promotions'],
     queryFn: () => api.get('/marketing/promotions').then((r) => r.data),
@@ -181,6 +188,7 @@ export default function PromotionsCard() {
                     <p className="font-medium text-slate-800">{p.name}</p>
                     <p className="text-xs text-slate-400 truncate max-w-[260px]" dir="ltr">{p.link.replace(/^https?:\/\//, '')}</p>
                     {p.note && <p className="text-xs text-slate-500 mt-0.5">{p.note}</p>}
+                    {p.cost ? <p className="text-xs text-slate-600 mt-0.5">עלה {Math.round(p.cost).toLocaleString('he-IL')} ₪{p.cpl !== null ? <> · <b className="text-slate-900">CPL {p.cpl.toLocaleString('he-IL')} ₪</b></> : ' · עוד אין לידים'}</p> : null}
                     <p className="sm:hidden mt-1.5 text-xs text-slate-600">
                       {showDay(p.day)} · פתחו את המייל <b className="text-slate-900">{p.mailReaders}</b> · נכנסו <b className="text-slate-900">{p.visitors}</b> · נרשמו <b className="text-slate-900">{p.signups}</b> · הורידו <b className="text-slate-900">{p.downloads}</b>
                     </p>
@@ -193,6 +201,7 @@ export default function PromotionsCard() {
                   <td className="table-cell">
                     <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1 justify-end">
                       <button onClick={() => copy(p.link)} className="btn-ghost text-xs px-2 py-1" title="העתקת הקישור"><Copy className="w-4 h-4" /> קישור</button>
+                      <button onClick={() => setReportFor(p)} className={clsx('btn-ghost text-xs px-2 py-1', p.reportToken && 'text-primary-700')} title="דוח שאפשר לשלוח למפרסם" data-report-btn><BarChart3 className="w-4 h-4" /> למפרסם</button>
                       <button onClick={() => setMailFor(p)} className="btn-ghost text-xs px-2 py-1" title="כפתור לקבלת המדריך במייל, למי שאין דפדפן"><MailPlus className="w-4 h-4" /> כפתור מייל</button>
                       <button onClick={() => setEditing(p)} className="btn-ghost p-1.5" title="עריכה"><Pencil className="w-4 h-4" /></button>
                       <button onClick={() => remove(p)} className="btn-ghost p-1.5 text-slate-400 hover:text-red-600" title="מחיקה"><Trash2 className="w-4 h-4" /></button>
@@ -213,8 +222,59 @@ export default function PromotionsCard() {
         />
       )}
       {created && <CreatedModal promo={created} onClose={() => setCreated(null)} />}
+      {reportFor && <ReportLinkModal promo={reportFor} onClose={() => setReportFor(null)} onChange={refresh} />}
       {mailFor && <MailButtonModal code={mailFor.code} name={mailFor.name} onClose={() => setMailFor(null)} />}
     </div>
+  );
+}
+
+// ---- The advertiser's report ----
+
+function ReportLinkModal({ promo, onClose, onChange }: { promo: Promotion; onClose: () => void; onChange: () => void }) {
+  const [token, setToken] = useState<string | null>(promo.reportToken);
+  const [busy, setBusy] = useState(false);
+  const url = token ? `${window.location.origin}/r/${token}` : '';
+  const make = async () => {
+    setBusy(true);
+    try { const { data } = await api.post(`/marketing/promotions/${promo.id}/report`); setToken(data.reportToken); onChange(); }
+    catch { toast.error('לא הצלחתי ליצור את הקישור'); } finally { setBusy(false); }
+  };
+  useEffect(() => { if (!token) make(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const revoke = async () => {
+    if (!confirm('לבטל את הקישור? מי שיש לו אותו לא יוכל לראות יותר את הדוח.')) return;
+    await api.delete(`/marketing/promotions/${promo.id}/report`);
+    onChange();
+    onClose();
+    toast.success('הקישור בוטל');
+  };
+  const message = `שלום, כאן אפשר לראות בכל רגע את התוצאות של הפרסום "${promo.name}": כמה הקליקו, כמה השאירו פרטים וכמה הורידו את המדריך.\n${url}`;
+  return createPortal(
+    <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal-content" data-report-modal>
+        <div className="modal-header">
+          <h2 className="modal-title">דוח למפרסם: {promo.name}</h2>
+          <button type="button" onClick={onClose} className="modal-close"><X className="w-5 h-5" /></button>
+        </div>
+        <p className="text-sm text-slate-600 mb-3">
+          שולחים למפרסם את הקישור הזה. הוא יראה בכל רגע כמה הקליקו, כמה השאירו פרטים, כמה הורידו את המדריך{promo.cost ? ' ואת העלות לליד (CPL)' : ''}, ויום אחרי יום.
+          הוא <b>לא</b> רואה שמות, מיילים או טלפונים, ולא שום דבר אחר מהמערכת.
+        </p>
+        {!promo.cost && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">כדי שיופיע CPL, רשום בעריכת הפרסום כמה הוא עלה.</p>}
+        {busy || !token ? <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div> : (
+          <div className="flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3">
+            <BarChart3 className="w-4 h-4 text-slate-400 flex-shrink-0" />
+            <span className="flex-1 text-sm font-medium text-slate-800 break-all" dir="ltr" data-report-url>{url}</span>
+          </div>
+        )}
+        <div className="modal-footer flex-wrap">
+          {token && <button type="button" onClick={revoke} className="btn-ghost text-sm text-red-600 ml-auto">ביטול הקישור</button>}
+          {token && <a href={url} target="_blank" rel="noreferrer" className="btn-secondary"><ExternalLink className="w-4 h-4" /> לראות</a>}
+          {token && <button type="button" onClick={() => copy(message, 'ההודעה עם הקישור הועתקה')} className="btn-secondary"><Copy className="w-4 h-4" /> הודעה</button>}
+          {token && <button type="button" onClick={() => copy(url)} className="btn-primary"><Copy className="w-4 h-4" /> העתקת הקישור</button>}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
