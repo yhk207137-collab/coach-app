@@ -22,6 +22,7 @@ import {
   guideAttachment,
   guideRequestsSince, requestedAt, guideCheck, sendGuideAgain,
 } from '../services/marketing';
+import { withCrm, contactToLead } from '../services/crmFlow';
 
 const router = asyncRouter();
 router.use(requireAuth, requireCoach);
@@ -65,7 +66,7 @@ router.get('/contacts', async (req, res) => {
     prisma.contact.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
     prisma.contact.count({ where }),
   ]);
-  res.json({ items, total, page, pageSize });
+  res.json({ items: await withCrm(items), total, page, pageSize });
 });
 
 router.get('/contacts/stats', async (_req, res) => {
@@ -117,7 +118,15 @@ router.get('/contacts/:id', async (req, res) => {
     },
   });
   if (!contact) return res.status(404).json({ error: 'איש הקשר לא נמצא' });
-  res.json({ ...contact, visits: contact.visits.map((v) => ({ ...v, sourceLabel: sourceLabel(v.source, v.referrer) })) });
+  const [{ crm }] = await withCrm([contact]);
+  res.json({ ...contact, crm, visits: contact.visits.map((v) => ({ ...v, sourceLabel: sourceLabel(v.source, v.referrer) })) });
+});
+
+// A mailing contact who called, asked for a meeting or was met: opens a lead for them.
+router.post('/contacts/:id/to-lead', async (req, res) => {
+  const done = await contactToLead(req.params.id, req.body || {});
+  if (!done) return res.status(404).json({ error: 'איש הקשר לא נמצא' });
+  res.json({ leadId: done.lead.id, existed: done.existed });
 });
 
 router.post('/contacts', async (req, res) => {
