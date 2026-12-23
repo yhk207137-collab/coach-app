@@ -1,3 +1,4 @@
+import { openDocument } from '../../utils/openDocument';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, CheckSquare, FileText, LogOut, TrendingUp, FolderOpen, CheckCircle } from 'lucide-react';
@@ -224,7 +225,7 @@ export default function ClientPortal() {
               </div>
             )}
             {client.documents?.map(doc => (
-              <a key={doc.id} href={doc.url} target="_blank" rel="noreferrer"
+              <a key={doc.id} href="#" onClick={(e) => { e.preventDefault(); openDocument(doc.id); }}
                 className="card flex items-center gap-3 hover:shadow-card-hover transition-shadow">
                 <FileText className="w-5 h-5 text-primary-400 flex-shrink-0" />
                 <div className="flex-1 min-w-0">

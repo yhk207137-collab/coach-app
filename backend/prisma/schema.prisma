@@ -205,6 +205,8 @@ model Document {
   url       String
   size      Int
   createdAt DateTime        @default(now())
+
+  @@index([url])
 }
 
 model Tag {
