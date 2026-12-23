@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { ArrowRight, Phone, Mail, Building2, Edit2, Check, Plus, MessageSquare, CalendarClock, Users } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../../services/api';
 import type { Lead, LeadStage } from './index';
 import { useNavigate } from 'react-router-dom';
@@ -23,6 +24,7 @@ export default function LeadDetail({ lead, onBack, stages }: Props) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [editStage, setEditStage] = useState(false);
+  const [welcome, setWelcome] = useState(true);
   const [newActivity, setNewActivity] = useState({ type: 'note', notes: '', dueDate: '' });
   const [showActivityForm, setShowActivityForm] = useState(false);
   const [editForm, setEditForm] = useState<Partial<Lead> | null>(null);
@@ -58,18 +60,13 @@ export default function LeadDetail({ lead, onBack, stages }: Props) {
   });
 
   const convertMut = useMutation({
-    mutationFn: () => api.post('/clients', {
-      fullName: lead.fullName,
-      email: lead.email ?? '',
-      phone: lead.phone,
-      businessName: lead.company,
-      notes: lead.notes,
-    }),
-    onSuccess: async (res) => {
-      await api.put(`/leads/${lead.id}`, { ...lead, stage: 'WON' });
+    mutationFn: () => api.post(`/leads/${lead.id}/to-client`, { welcome }),
+    onError: (err: any) => { toast.error(err.response?.data?.error || 'ההמרה ללקוח נכשלה'); },
+    onSuccess: (res) => {
+      toast.success(res.data.existed ? 'כבר היה לו כרטיס לקוח, והליד חובר אליו' : 'נפתח כרטיס לקוח');
       qc.invalidateQueries({ queryKey: ['leads'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
-      navigate(`/clients/${res.data.id}`);
+      navigate(`/clients/${res.data.clientId}`);
     },
   });
 
@@ -204,7 +201,8 @@ export default function LeadDetail({ lead, onBack, stages }: Props) {
           </div>
 
           {/* Convert to client */}
-          {lead.stage !== 'WON' && lead.stage !== 'LOST' && lead.email && (
+          {lead.stage !== 'WON' && lead.stage !== 'LOST' && (lead.email || lead.phone) && (
+            <div className="space-y-2">
             <button
               onClick={() => convertMut.mutate()}
               disabled={convertMut.isPending}
@@ -213,6 +211,13 @@ export default function LeadDetail({ lead, onBack, stages }: Props) {
               <Users className="w-4 h-4" />
               {convertMut.isPending ? 'ממיר...' : 'המר ללקוח פעיל →'}
             </button>
+            {lead.email && (
+              <label className="flex items-center gap-2 text-sm text-slate-600 px-1">
+                <input type="checkbox" checked={welcome} onChange={e => setWelcome(e.target.checked)} className="accent-primary-600" />
+                לשלוח לו מייל "ברוך הבא"
+              </label>
+            )}
+            </div>
           )}
         </div>
       </div>
