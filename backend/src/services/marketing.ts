@@ -174,6 +174,18 @@ async function videoAttachments(design: any, room: number): Promise<EmailAttachm
 }
 const linkKeyPath = (u: string) => { try { return new URL(u).pathname; } catch { return ''; } };
 
+// Tells whether a clicked link is one of the campaign's videos; null when the campaign has none. A video uploaded
+// here is matched by its path, since the system's address may change; any other link (YouTube...) must be the same.
+export function videoLinkTest(design: any): ((url: string | null) => boolean) | null {
+  const key = (u: unknown) => {
+    const url = String(u || '').trim();
+    const p = linkKeyPath(url);
+    return p.startsWith('/uploads/video/') ? p : url.slice(0, 1000);
+  };
+  const videos = new Set<string>((Array.isArray(design?.blocks) ? design.blocks : []).filter((b: any) => b?.type === 'video' && b.url).map((b: any) => key(b.url)));
+  return videos.size ? (url) => videos.has(key(url)) : null;
+}
+
 // Everything attached to a campaign's email: the guide (welcome email only) and its attached videos.
 export async function campaignAttachments(campaign: { kind: string; design: Prisma.JsonValue }, settings: MarketingSettings): Promise<EmailAttachment[]> {
   const guide = campaign.kind === 'WELCOME' ? await guideAttachment(settings) : [];

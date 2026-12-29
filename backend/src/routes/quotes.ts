@@ -86,14 +86,17 @@ router.put('/:id', requireAuth, requireCoach, async (req, res) => {
 });
 
 // ─── Public: client views the quote ──────────────────────────────────────────
+// Whoever holds the link sees the client's name only, not the rest of the client's card.
+const PUBLIC_CLIENT = { select: { fullName: true, businessName: true } } as const;
 router.get('/review/:id', async (req, res) => {
   try {
     const quote = await prisma.quote.findUnique({
       where: { id: req.params.id },
-      include: { client: true, items: { orderBy: { order: 'asc' } } },
+      include: { client: PUBLIC_CLIENT, items: { orderBy: { order: 'asc' } } },
     });
     if (!quote) return res.status(404).json({ error: 'לא נמצא' });
-    res.json(quote);
+    const { clientId: _clientId, ...shown } = quote;
+    res.json(shown);
   } catch {
     res.status(500).json({ error: 'Server error' });
   }
@@ -104,7 +107,7 @@ router.post('/review/:id/approve', async (req, res) => {
   try {
     const quote = await prisma.quote.findUnique({
       where: { id: req.params.id },
-      include: { client: true, items: { orderBy: { order: 'asc' } } },
+      include: { client: PUBLIC_CLIENT, items: { orderBy: { order: 'asc' } } },
     });
     if (!quote) return res.status(404).json({ error: 'לא נמצא' });
     if (quote.status === 'ACCEPTED') {
@@ -126,11 +129,12 @@ router.post('/review/:id/approve', async (req, res) => {
     const content = `חוזה התקשרות\n\nנערך ונחתם ב-${today}\n\nבין:\n${process.env.COACH_NAME || 'נותן השירות'} (להלן: "נותן השירות")\n\nלבין:\n${quote.client.fullName}${quote.client.businessName ? ` — ${quote.client.businessName}` : ''} (להלן: "מקבל השירות")\n\nנושא ההסכם: ${quote.title}\n\n───────────────────────────\n\nסעיף 1 — היקף השירותים\nנותן השירות מתחייב לספק את השירותים הבאים:\n\n${itemsText}\n\n───────────────────────────\n\nסעיף 2 — תמורה ותשלום\nהצדדים מסכימים כי התמורה הכוללת עבור השירותים תהיה:\nסכום כולל: ₪${total.toLocaleString('he-IL')}\n\nאופן התשלום יוסכם בין הצדדים בנפרד.\n\n───────────────────────────\n\nסעיף 3 — תקופת ההתקשרות\nתקופת ההסכם תחל ממועד החתימה ותסתיים בתאריך ${endDate}.\n\n───────────────────────────\n\nסעיף 4 — סודיות\nשני הצדדים מתחייבים לשמור על סודיות מלאה לגבי כל מידע שיועבר ביניהם במסגרת הסכם זה.\n\n───────────────────────────\n\nסעיף 5 — ביטול ההסכם\nביטול ההסכם על ידי מי מהצדדים יעשה בהודעה בכתב של 14 יום מראש.\n\n───────────────────────────\n\nהסכם זה נכנס לתוקף עם חתימת שני הצדדים.\n\nחתימת נותן השירות: _______________________\n\nחתימת מקבל השירות: _______________________`;
 
     const [updatedQuote, contract] = await prisma.$transaction([
-      prisma.quote.update({ where: { id: req.params.id }, data: { status: 'ACCEPTED' }, include: { client: true, items: { orderBy: { order: 'asc' } } } }),
-      prisma.contract.create({ data: { clientId: quote.clientId, title: `חוזה התקשרות — ${quote.title}`, content, status: 'SENT', validUntil: quote.validUntil }, include: { client: true } }),
+      prisma.quote.update({ where: { id: req.params.id }, data: { status: 'ACCEPTED' }, include: { client: PUBLIC_CLIENT, items: { orderBy: { order: 'asc' } } } }),
+      prisma.contract.create({ data: { clientId: quote.clientId, title: `חוזה התקשרות — ${quote.title}`, content, status: 'SENT', validUntil: quote.validUntil }, include: { client: PUBLIC_CLIENT } }),
     ]);
 
-    res.json({ contractId: contract.id, quote: updatedQuote });
+    const { clientId: _clientId, ...shown } = updatedQuote;
+    res.json({ contractId: contract.id, quote: shown });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Server error' });

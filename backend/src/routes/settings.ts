@@ -5,7 +5,10 @@ import { requireAuth, requireCoach } from '../middleware/auth';
 const router = Router();
 
 // Public: get a single setting by key (e.g. logo for client-facing pages)
+// Open without login, for the quote page clients see. Only these: other settings hold secrets (Google connections and more).
+const PUBLIC_KEYS = ['companyLogo', 'letterhead'];
 router.get('/public/:key', async (req, res) => {
+  if (!PUBLIC_KEYS.includes(req.params.key)) return res.status(404).json({ error: 'לא נמצא' });
   try {
     const setting = await prisma.setting.findUnique({ where: { key: req.params.key } });
     res.json({ value: setting?.value ?? null });

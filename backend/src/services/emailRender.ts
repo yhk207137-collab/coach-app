@@ -196,9 +196,12 @@ export function renderEmail(design: any, ctx: RenderContext): RenderedEmail {
         const label = merge(b.text || 'לצפייה בסרטון');
         const img = imageTag({ ...b, link: href, alt: b.alt || label }, inner);
         if (img) rows.push(cell(`<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="${align}" style="width:100%;"><tr><td align="${align}">${img}</td></tr></table>`, 12, 4, align));
+        const file = b.download !== false && /\/uploads\/video\/[\w-]+\.mp4$/.test(href) ? `${href}?download=1` : null;
+        const download = file ? `<div style="font-size:14px;font-weight:400;margin-top:6px;"><a href="${esc(link(file))}" target="_blank" style="color:${brand};text-decoration:underline;">להורדת הסרטון</a></div>` : '';
         const attached = videoIsAttached(b) ? '<div style="font-size:13px;font-weight:400;color:#64748b;margin-top:4px;">הסרטון מצורף גם כקובץ למייל הזה</div>' : '';
-        rows.push(cell(`<div style="font-family:${font};font-size:16px;line-height:1.5;font-weight:700;text-align:${align};"><a href="${esc(link(href))}" target="_blank" style="color:${brand};text-decoration:underline;">${esc(label)}</a>${attached}</div>`, 4, 12, align));
+        rows.push(cell(`<div style="font-family:${font};font-size:16px;line-height:1.5;font-weight:700;text-align:${align};"><a href="${esc(link(href))}" target="_blank" style="color:${brand};text-decoration:underline;">${esc(label)}</a>${download}${attached}</div>`, 4, 12, align));
         textParts.push(`${label}: ${href}`);
+        if (file) textParts.push(`להורדת הסרטון: ${file}`);
         break;
       }
       case 'button': {

@@ -154,7 +154,7 @@ export const BLOCKS: { type: BlockType; label: string; icon: any; create: (brand
   { type: 'heading', label: 'כותרת', icon: Heading1, create: () => ({ id: newId(), type: 'heading', size: 'lg', align: 'right', html: 'כותרת חדשה' }) },
   { type: 'text', label: 'טקסט', icon: Type, create: () => ({ id: newId(), type: 'text', align: 'right', html: 'כתבו כאן את הטקסט שלכם.' }) },
   { type: 'image', label: 'תמונה', icon: ImageIcon, create: () => ({ id: newId(), type: 'image', src: '', alt: '', width: 100, align: 'center', rounded: true }) },
-  { type: 'video', label: 'סרטון', icon: Video, create: () => ({ id: newId(), type: 'video', url: '', src: '', text: 'לצפייה בסרטון', width: 100, align: 'center', rounded: true, attach: false }) },
+  { type: 'video', label: 'סרטון', icon: Video, create: () => ({ id: newId(), type: 'video', url: '', src: '', text: 'לצפייה בסרטון', width: 100, align: 'center', rounded: true, download: true, attach: false }) },
   { type: 'button', label: 'כפתור', icon: RectangleHorizontal, create: () => ({ id: newId(), type: 'button', text: 'לחצו כאן', url: '', align: 'right', radius: 10 }) },
   { type: 'imageText', label: 'תמונה + טקסט', icon: Columns2, create: () => ({ id: newId(), type: 'imageText', src: '', alt: '', imageSide: 'right', html: '<strong>כותרת קטנה</strong><br>טקסט קצר שמסביר את התמונה.' }) },
   { type: 'quote', label: 'מסגרת הדגשה', icon: Quote, create: () => ({ id: newId(), type: 'quote', html: '<strong>טיפ:</strong> משפט חשוב שרוצים להדגיש.' }) },
