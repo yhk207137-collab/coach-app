@@ -9,6 +9,7 @@ import {
   CheckCircle2, FileSpreadsheet, ChevronLeft, ChevronRight, Mail, ShieldCheck, Eye, FileDown,
 } from 'lucide-react';
 import api from '../../services/api';
+import ToClient from '../../components/ToClient';
 import { cleanEmail, EMAIL_PATTERN } from '../../utils/text';
 import { Contact, CONTACT_STATUS, ContactStatus, CONSENT_METHOD, PageVisit } from './shared';
 import { parseTable, rowsToContacts } from './importParser';
@@ -260,9 +261,16 @@ function CrmStep({ contact, onDone }: { contact: Contact; onDone: () => void }) 
       setBusy(false);
     }
   };
-  if (crm.clientId) return <button type="button" onClick={() => navigate(`/clients/${crm.clientId}`)} className="btn-secondary w-full justify-center">כבר לקוח שלך · לכרטיס הלקוח</button>;
-  if (crm.leadId && crm.leadStage !== 'LOST') return <button type="button" onClick={() => navigate(`/leads?open=${crm.leadId}`)} className="btn-secondary w-full justify-center">כבר ליד · לכרטיס הליד</button>;
-  if (!form) return <button type="button" onClick={() => setForm({ reason: 'call', phone: contact.phone || '', company: '', note: '' })} className="btn-primary w-full justify-center"><UserPlus className="w-4 h-4" /> להפוך לליד</button>;
+  const toClient = <ToClient url={`/marketing/contacts/${contact.id}/to-client`} clientId={crm.clientId} email={contact.email} />;
+  if (crm.clientId) return toClient;
+  if (!form) return (
+    <div className="space-y-3">
+      {crm.leadId && crm.leadStage !== 'LOST'
+        ? <button type="button" onClick={() => navigate(`/leads?open=${crm.leadId}`)} className="btn-secondary w-full justify-center">כבר ליד · לכרטיס הליד</button>
+        : <button type="button" onClick={() => setForm({ reason: 'call', phone: contact.phone || '', company: '', note: '' })} className="btn-secondary w-full justify-center"><UserPlus className="w-4 h-4" /> להפוך לליד</button>}
+      {toClient}
+    </div>
+  );
   return (
     <div className="rounded-xl border border-primary-200 bg-primary-50/40 p-4 space-y-3">
       <p className="font-semibold text-slate-800 text-sm">מה קרה איתו?</p>

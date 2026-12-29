@@ -21,6 +21,7 @@ export interface Lead {
   estimatedValue?: number;
   activities: any[];
   createdAt: string;
+  clientId: string | null; // the client card this person already has
 }
 
 const STAGES: { key: LeadStage; label: string; icon: string; color: string; bg: string }[] = [

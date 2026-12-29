@@ -30,6 +30,12 @@ export async function withCrm<T extends Reach>(contacts: T[]): Promise<(T & { cr
   });
 }
 
+// Adds the client card each lead already has, if any.
+export async function withClient<T extends Reach>(leads: T[]): Promise<(T & { clientId: string | null })[]> {
+  const clients = await prisma.client.findMany({ select: slim, orderBy: { createdAt: 'asc' } });
+  return leads.map((l) => ({ ...l, clientId: clients.find((c) => samePerson(c, l))?.id || null }));
+}
+
 export const LEAD_REASONS: Record<string, string> = {
   call: 'התקשר/ה אליי',
   meeting: 'קבענו פגישה',
@@ -93,4 +99,13 @@ export async function leadToClient(leadId: string) {
     await tx.leadActivity.create({ data: { leadId: lead.id, type: 'note', notes: found ? 'חובר/ה לכרטיס הלקוח הקיים' : 'הפך/ה ללקוח' } });
     return { client, existed: !!found };
   });
+}
+
+// Straight from the mailing list to a client. Goes through a lead, so the person's history is kept.
+export async function contactToClient(contactId: string) {
+  const contact = await prisma.contact.findUnique({ where: { id: contactId } });
+  if (!contact) return null;
+  const [leads] = await people();
+  const leadId = leads.find((l) => samePerson(l, contact))?.id || (await contactToLead(contactId, {}))?.lead.id;
+  return leadId ? leadToClient(leadId) : null;
 }

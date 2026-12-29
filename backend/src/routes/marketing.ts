@@ -23,7 +23,8 @@ import {
   guideAttachment,
   guideRequestsSince, requestedAt, guideCheck, sendGuideAgain,
 } from '../services/marketing';
-import { withCrm, contactToLead } from '../services/crmFlow';
+import { sendClientWelcomeEmail } from '../services/email';
+import { withCrm, contactToLead, contactToClient } from '../services/crmFlow';
 
 const router = asyncRouter();
 router.use(requireAuth, requireCoach);
@@ -128,6 +129,16 @@ router.post('/contacts/:id/to-lead', async (req, res) => {
   const done = await contactToLead(req.params.id, req.body || {});
   if (!done) return res.status(404).json({ error: 'איש הקשר לא נמצא' });
   res.json({ leadId: done.lead.id, existed: done.existed });
+});
+
+router.post('/contacts/:id/to-client', async (req, res) => {
+  const done = await contactToClient(req.params.id);
+  if (!done) return res.status(404).json({ error: 'איש הקשר לא נמצא' });
+  if (req.body?.welcome === true && !done.existed && done.client.email) {
+    sendClientWelcomeEmail(done.client.email, done.client.fullName)
+      .catch((e) => console.error('[EMAIL] Client welcome failed:', e?.message || e));
+  }
+  res.json({ clientId: done.client.id, existed: done.existed });
 });
 
 router.post('/contacts', async (req, res) => {

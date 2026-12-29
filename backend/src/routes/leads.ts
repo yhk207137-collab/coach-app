@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireCoach } from '../middleware/auth';
-import { leadToClient } from '../services/crmFlow';
+import { leadToClient, withClient } from '../services/crmFlow';
 import { sendClientWelcomeEmail } from '../services/email';
 
 const router = Router();
@@ -12,7 +12,7 @@ router.get('/', requireAuth, requireCoach, async (_req, res) => {
       include: { activities: { orderBy: { createdAt: 'desc' }, take: 5 } },
       orderBy: { updatedAt: 'desc' },
     });
-    res.json(leads);
+    res.json(await withClient(leads));
   } catch { res.status(500).json({ error: 'Server error' }); }
 });
 
