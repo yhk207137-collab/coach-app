@@ -1,3 +1,4 @@
+import { openDocument } from '../../utils/openDocument';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -112,7 +113,7 @@ export default function DocumentsPage() {
               {docs.map(doc => (
                 <tr key={doc.id} className="table-row">
                   <td className="table-cell">
-                    <a href={doc.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-primary-600 transition-colors">
+                    <a href="#" onClick={(e) => { e.preventDefault(); openDocument(doc.id); }} className="flex items-center gap-2 hover:text-primary-600 transition-colors">
                       <FileIcon mime={doc.mimeType} />
                       <span className="font-medium">{doc.name}</span>
                     </a>

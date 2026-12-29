@@ -116,9 +116,19 @@ export async function sweepUploads() {
   if (copied) console.log(`[FILES] kept ${copied} file(s) in the database`);
 }
 
-/** Express middleware for /uploads: brings a missing file back from the database before it is served. */
-export function restoreMissing(req: { path: string }, _res: unknown, next: (err?: unknown) => void) {
+/**
+ * Express middleware for /uploads: client documents are never served from here (they open through a
+ * signed link, routes/documents.ts); any other missing file is brought back from the database first.
+ */
+export function restoreMissing(req: { path: string }, res: { sendStatus: (n: number) => unknown }, next: (err?: unknown) => void) {
   const rel = relOf(req.path);
   if (!rel || skip(rel)) return next();
-  ensureLocal(rel).then(() => next(), (err) => { console.error('[FILES] restore failed', rel, err?.message || err); next(); });
+  if (rel.startsWith('docs/')) return void res.sendStatus(404);
+  // Documents uploaded before they had their own folder sit at the top level, next to public files.
+  const check = rel.includes('/') ? Promise.resolve(false) : prisma.document.count({ where: { url: `/uploads/${rel}` } }).then((n) => n > 0);
+  check.then((isDoc) => {
+    if (isDoc) return void res.sendStatus(404);
+    return ensureLocal(rel).then(() => next(), (err) => { console.error('[FILES] restore failed', rel, err?.message || err); next(); });
+  }, () => next());
 }
+

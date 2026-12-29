@@ -1,3 +1,4 @@
+import { openDocument } from '../../utils/openDocument';
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -367,7 +368,7 @@ export default function ClientDetail() {
           ) : (
             <div className="space-y-2">
               {client.documents?.map(doc => (
-                <a key={doc.id} href={doc.url} target="_blank" rel="noreferrer"
+                <a key={doc.id} href="#" onClick={(e) => { e.preventDefault(); openDocument(doc.id); }}
                   className="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors">
                   <FolderOpen className="w-5 h-5 text-slate-400 flex-shrink-0" />
                   <div className="flex-1 min-w-0">
