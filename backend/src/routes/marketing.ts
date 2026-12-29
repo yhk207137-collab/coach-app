@@ -20,7 +20,7 @@ import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButton
 import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
   startCampaign, sameSubjectCampaigns, resumeCampaign, STOPPED, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
-  guideAttachment,
+  campaignAttachments,
   guideRequestsSince, requestedAt, guideCheck, sendGuideAgain,
 } from '../services/marketing';
 import { withCrm, contactToLead } from '../services/crmFlow';
@@ -296,6 +296,34 @@ router.delete('/media/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ── Videos in emails ────────────────────────────────────────────────────────
+
+const VIDEO_DIR = path.join(UPLOAD_DIR, 'video');
+fs.mkdirSync(VIDEO_DIR, { recursive: true });
+const VIDEO_TYPES = ['video/mp4', 'video/x-m4v', 'video/quicktime'];
+const videoUpload = multer({
+  // iPhone .mov files are served as .mp4 too: the same kind of file inside, and browsers play it instead of downloading it.
+  storage: multer.diskStorage({ destination: VIDEO_DIR, filename: (_req, _file, cb) => cb(null, `${uuidv4()}.mp4`) }),
+  limits: { fileSize: 150 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => cb(null, VIDEO_TYPES.includes(file.mimetype)),
+});
+
+router.post('/video', videoUpload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'אפשר להעלות רק סרטון MP4 או MOV, עד 150MB' });
+  await keepFile(`video/${req.file.filename}`, 'video/mp4').catch((e) => console.error('[FILES] keep failed', e?.message || e));
+  res.status(201).json({ url: `${await getBaseUrl()}/uploads/video/${req.file.filename}`, size: req.file.size });
+});
+
+// The cover picture of a YouTube video, passed through us so the browser may draw the play button on it.
+router.get('/video-cover/:id', async (req, res) => {
+  if (!/^[\w-]{11}$/.test(req.params.id)) return res.status(400).json({ error: 'קישור לא תקין' });
+  for (const size of ['maxresdefault', 'hqdefault']) {
+    const r = await fetch(`https://i.ytimg.com/vi/${req.params.id}/${size}.jpg`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (r?.ok) return res.type('image/jpeg').send(Buffer.from(await r.arrayBuffer()));
+  }
+  res.status(404).json({ error: 'לא נמצאה תמונה לסרטון' });
+});
+
 // ── Guide file (the PDF the emails link to) ─────────────────────────────────
 
 const GUIDE_DIR = path.join(UPLOAD_DIR, 'guide');
@@ -477,7 +505,7 @@ router.post('/campaigns/:id/test', async (req: AuthRequest, res) => {
   const settings = await getMarketingSettings();
   const coach = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
   const base = await getBaseUrl();
-  const attachments = campaign.kind === 'WELCOME' ? await guideAttachment(settings) : [];
+  const attachments = await campaignAttachments(campaign, settings);
   const results: { email: string; ok: boolean; error?: string }[] = [];
   for (const email of emails) {
     const built = buildForSend(campaign, { name: ownerName(coach?.name, settings), email, unsubToken: 'preview' }, null, base, settings);

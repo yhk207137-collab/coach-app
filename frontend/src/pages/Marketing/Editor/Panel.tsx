@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import clsx from 'clsx';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, AlignRight, AlignCenter, AlignLeft, ImagePlus, Trash2, Palette, LayoutTemplate, FileDown, CheckCircle2 } from 'lucide-react';
+import { ArrowRight, AlignRight, AlignCenter, AlignLeft, ImagePlus, Trash2, Palette, LayoutTemplate, FileDown, CheckCircle2, Video } from 'lucide-react';
 import api from '../../../services/api';
-import { BLOCKS, Block, Design, DesignSettings, MarketingSettings, blockLabel, COLOR_SWATCHES } from '../shared';
+import { BLOCKS, Block, Design, DesignSettings, MarketingSettings, blockLabel, COLOR_SWATCHES, VIDEO_ATTACH_MAX, mb } from '../shared';
 import { DRAG_NEW } from './Canvas';
 import { makeBold } from './RichText';
 import { Bold } from 'lucide-react';
@@ -178,6 +178,32 @@ function BlockSettings({ b, onUpdate, onPickImage }: { b: Block; onUpdate: Props
           <label className="flex items-center gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={!!b.rounded} onChange={(e) => up({ rounded: e.target.checked })} className="accent-primary-600" /> פינות מעוגלות
           </label>
+        </>
+      );
+    case 'video':
+      return (
+        <>
+          <Field label="סרטון" hint="במייל מופיעה תמונה עם כפתור הפעלה. לחיצה עליה פותחת את הסרטון.">
+            {b.src && <img src={b.src} alt="" className="w-full max-h-40 object-contain rounded-xl border border-slate-200 bg-slate-50 mb-2" />}
+            <button type="button" onClick={() => onPickImage(b.id)} className={clsx(b.url ? 'btn-secondary' : 'btn-primary', 'w-full justify-center text-sm')}>
+              <Video className="w-4 h-4" /> {b.url ? 'החלפת הסרטון או התמונה' : 'בחירת סרטון'}
+            </button>
+          </Field>
+          {b.fileSize > 0 && (b.fileSize <= VIDEO_ATTACH_MAX ? (
+            <div>
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={!!b.attach} onChange={(e) => up({ attach: e.target.checked })} className="accent-primary-600" /> לצרף גם את הקובץ עצמו למייל ({mb(b.fileSize)})
+              </label>
+              <p className="text-xs text-slate-500 mt-1">מתאים למי שיש לו מייל בלי דפדפן. מייל כבד נשלח לאט יותר, ועלול להגיע לספאם.</p>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500">הסרטון שוקל {mb(b.fileSize)}, ולכן יישלח כקישור בלבד. כקובץ מצורף אפשר עד {mb(VIDEO_ATTACH_MAX)}.</p>
+          ))}
+          <Field label="הטקסט מתחת לסרטון">
+            <input className="input" value={b.text || ''} onChange={(e) => up({ text: e.target.value })} placeholder="לצפייה בסרטון" />
+          </Field>
+          <Range label="רוחב" value={b.width ?? 100} min={20} max={100} step={5} suffix="%" onChange={(v) => up({ width: v })} />
+          <AlignField value={b.align} onChange={(v) => up({ align: v })} />
         </>
       );
     case 'logo':

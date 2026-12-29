@@ -103,6 +103,11 @@ const htmlToText = (html: string) =>
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/\n{3,}/g, '\n\n').trim();
 
+// A video goes along as a real attachment only up to this size: mail providers refuse emails over about 25MB,
+// and attaching makes the file a third bigger.
+export const VIDEO_ATTACH_MAX = 15 * 1024 * 1024;
+export const videoIsAttached = (b: any) => b?.type === 'video' && !!b.attach && Number(b.fileSize) > 0 && Number(b.fileSize) <= VIDEO_ATTACH_MAX;
+
 export interface RenderedEmail {
   html: string;
   text: string;
@@ -181,6 +186,19 @@ export function renderEmail(design: any, ctx: RenderContext): RenderedEmail {
         if (b.caption) {
           rows.push(cell(`<div style="font-family:${font};font-size:13px;line-height:1.5;color:#64748b;text-align:${align};">${esc(merge(b.caption))}</div>`, 0, 8, align));
         }
+        break;
+      }
+      case 'video': {
+        // Email programs do not play video inside the email: the cover picture (with a play button drawn on it)
+        // and a text link under it, for when pictures are blocked, open the video.
+        const href = safeUrl(b.url);
+        if (!href || !/^https?:/i.test(href)) break;
+        const label = merge(b.text || 'לצפייה בסרטון');
+        const img = imageTag({ ...b, link: href, alt: b.alt || label }, inner);
+        if (img) rows.push(cell(`<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="${align}" style="width:100%;"><tr><td align="${align}">${img}</td></tr></table>`, 12, 4, align));
+        const attached = videoIsAttached(b) ? '<div style="font-size:13px;font-weight:400;color:#64748b;margin-top:4px;">הסרטון מצורף גם כקובץ למייל הזה</div>' : '';
+        rows.push(cell(`<div style="font-family:${font};font-size:16px;line-height:1.5;font-weight:700;text-align:${align};"><a href="${esc(link(href))}" target="_blank" style="color:${brand};text-decoration:underline;">${esc(label)}</a>${attached}</div>`, 4, 12, align));
+        textParts.push(`${label}: ${href}`);
         break;
       }
       case 'button': {

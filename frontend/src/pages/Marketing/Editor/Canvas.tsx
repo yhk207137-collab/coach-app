@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import clsx from 'clsx';
-import { ChevronUp, ChevronDown, Copy, Trash2, GripVertical, ImagePlus } from 'lucide-react';
+import { ChevronUp, ChevronDown, Copy, Trash2, GripVertical, ImagePlus, Video } from 'lucide-react';
 import { Block, Design, MarketingSettings, blockLabel, HEADING_SIZES } from '../shared';
 import { RichText } from './RichText';
 
@@ -105,6 +105,24 @@ export default function Canvas(p: Props) {
               ? <img src={b.src} alt={b.alt || ''} style={{ width: `${b.width ?? 100}%`, display: 'inline-block', borderRadius: b.rounded ? 12 : 0 }} />
               : <ImagePlaceholder onClick={() => p.onPickImage(b.id)} />}
             {b.caption && <div style={{ fontFamily: font, fontSize: 13, color: '#64748b', marginTop: 8 }}>{b.caption}</div>}
+          </div>
+        );
+      case 'video':
+        return (
+          <div style={{ padding: '12px 32px', textAlign: align }}>
+            {b.url ? (
+              <>
+                {b.src && <img src={b.src} alt="" style={{ width: `${b.width ?? 100}%`, display: 'inline-block', borderRadius: b.rounded ? 12 : 0 }} />}
+                <div style={{ fontFamily: font, fontSize: 16, fontWeight: 700, color: s.brand, textDecoration: 'underline', marginTop: 8 }}>{b.text || 'לצפייה בסרטון'}</div>
+                {b.attach && <div style={{ fontFamily: font, fontSize: 13, color: '#64748b', marginTop: 4 }}>הסרטון מצורף גם כקובץ למייל הזה</div>}
+              </>
+            ) : (
+              <button type="button" onClick={() => p.onPickImage(b.id)}
+                className="w-full h-48 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 text-slate-500 hover:border-primary-300 hover:text-primary-600 transition-colors">
+                <Video className="w-7 h-7" />
+                <span className="text-sm font-medium">לחצו לבחירת סרטון</span>
+              </button>
+            )}
           </div>
         );
       case 'button':

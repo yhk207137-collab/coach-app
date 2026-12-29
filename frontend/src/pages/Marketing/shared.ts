@@ -1,11 +1,11 @@
 import {
-  Image as ImageIcon, Type, Heading1, RectangleHorizontal, Minus, MoveVertical, Columns2, Quote, Sparkles, MailPlus,
+  Image as ImageIcon, Type, Heading1, RectangleHorizontal, Minus, MoveVertical, Columns2, Quote, Sparkles, MailPlus, Video,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../services/api';
 
 export type Align = 'right' | 'center' | 'left';
-export type BlockType = 'logo' | 'heading' | 'text' | 'quote' | 'image' | 'button' | 'divider' | 'spacer' | 'imageText' | 'guideByMail';
+export type BlockType = 'logo' | 'heading' | 'text' | 'quote' | 'image' | 'button' | 'divider' | 'spacer' | 'imageText' | 'video' | 'guideByMail';
 
 export interface Block {
   id: string;
@@ -154,6 +154,7 @@ export const BLOCKS: { type: BlockType; label: string; icon: any; create: (brand
   { type: 'heading', label: 'כותרת', icon: Heading1, create: () => ({ id: newId(), type: 'heading', size: 'lg', align: 'right', html: 'כותרת חדשה' }) },
   { type: 'text', label: 'טקסט', icon: Type, create: () => ({ id: newId(), type: 'text', align: 'right', html: 'כתבו כאן את הטקסט שלכם.' }) },
   { type: 'image', label: 'תמונה', icon: ImageIcon, create: () => ({ id: newId(), type: 'image', src: '', alt: '', width: 100, align: 'center', rounded: true }) },
+  { type: 'video', label: 'סרטון', icon: Video, create: () => ({ id: newId(), type: 'video', url: '', src: '', text: 'לצפייה בסרטון', width: 100, align: 'center', rounded: true, attach: false }) },
   { type: 'button', label: 'כפתור', icon: RectangleHorizontal, create: () => ({ id: newId(), type: 'button', text: 'לחצו כאן', url: '', align: 'right', radius: 10 }) },
   { type: 'imageText', label: 'תמונה + טקסט', icon: Columns2, create: () => ({ id: newId(), type: 'imageText', src: '', alt: '', imageSide: 'right', html: '<strong>כותרת קטנה</strong><br>טקסט קצר שמסביר את התמונה.' }) },
   { type: 'quote', label: 'מסגרת הדגשה', icon: Quote, create: () => ({ id: newId(), type: 'quote', html: '<strong>טיפ:</strong> משפט חשוב שרוצים להדגיש.' }) },
@@ -169,6 +170,10 @@ export const GUIDE_MAIL_BLOCK = {
 };
 
 export const blockLabel = (type: BlockType) => (type === 'guideByMail' ? GUIDE_MAIL_BLOCK.label : BLOCKS.find((b) => b.type === type)?.label ?? type);
+
+// Same limit as the server (emailRender.ts): above it a video goes as a link only.
+export const VIDEO_ATTACH_MAX = 15 * 1024 * 1024;
+export const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)}MB`;
 
 export const RICH_TYPES: BlockType[] = ['heading', 'text', 'quote', 'imageText'];
 

@@ -11,6 +11,7 @@ import Panel from './Panel';
 import PreviewModal from './PreviewModal';
 import SendStep, { SendMeta } from './SendStep';
 import MediaPicker from '../MediaPicker';
+import VideoPicker from '../VideoPicker';
 import { FormatToolbar } from './RichText';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
@@ -161,7 +162,7 @@ export default function CampaignEditor() {
     arr.splice(Math.max(0, Math.min(index, arr.length)), 0, block);
     commit({ ...design, blocks: arr });
     setSelectedId(block.id);
-    if ((type === 'image' || type === 'logo' || type === 'imageText')) setPickFor(block.id);
+    if ((type === 'image' || type === 'logo' || type === 'imageText' || type === 'video')) setPickFor(block.id);
   };
   const addAfterSelected = (type: string) => {
     const idx = selectedId ? blocks.findIndex((b) => b.id === selectedId) + 1 : blocks.length;
@@ -223,6 +224,9 @@ export default function CampaignEditor() {
 
   const missingLinks = blocks.filter((b) => b.type === 'button' && !String(b.url || '').trim()).length;
   const emptyImages = blocks.filter((b) => ['image', 'logo', 'imageText'].includes(b.type) && !b.src).length;
+  const missingVideos = blocks.filter((b) => b.type === 'video' && !b.url).length;
+  const attachedBytes = blocks.filter((b) => b.type === 'video' && b.attach).reduce((n, b) => n + (Number(b.fileSize) || 0), 0);
+  const pickBlock = blocks.find((b) => b.id === pickFor);
   const richSelected = selected && RICH_TYPES.includes(selected.type);
   const landingHost = (() => { try { return new URL(promoInfo?.defaultUrl || '').host.replace(/^www\./, ''); } catch { return ''; } })();
   const guideUrl = mkt?.settings?.guideUrl || '';
@@ -360,6 +364,8 @@ export default function CampaignEditor() {
               domain={mkt?.domain}
               missingLinks={missingLinks}
               emptyImages={emptyImages}
+              missingVideos={missingVideos}
+              attachedBytes={attachedBytes}
             />
           )}
         </div>
@@ -368,7 +374,10 @@ export default function CampaignEditor() {
       {preview && (
         <PreviewModal campaignId={campaign.id} design={design} subject={meta.subject} preheader={meta.preheader} markAsAd={meta.markAsAd} onClose={() => setPreview(false)} />
       )}
-      {pickFor && (
+      {pickFor && pickBlock?.type === 'video' && (
+        <VideoPicker block={pickBlock} onClose={() => setPickFor(null)} onSelect={(patch) => updateBlock(pickFor, patch)} />
+      )}
+      {pickFor && pickBlock?.type !== 'video' && (
         <MediaPicker
           onClose={() => setPickFor(null)}
           onSelect={(item) => updateBlock(pickFor, { src: item.url })}
