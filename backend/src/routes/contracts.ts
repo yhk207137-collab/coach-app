@@ -30,14 +30,17 @@ router.get('/:id', requireAuth, requireCoach, async (req, res) => {
 });
 
 // Public endpoint — client signs without auth
+// Whoever holds the link sees the client's name only, not the rest of the client's card.
+const PUBLIC_CLIENT = { client: { select: { fullName: true, businessName: true } } } as const;
 router.get('/sign/:id', async (req, res) => {
   try {
     const contract = await prisma.contract.findUnique({
       where: { id: req.params.id },
-      include: { client: true },
+      include: PUBLIC_CLIENT,
     });
     if (!contract) return res.status(404).json({ error: 'לא נמצא' });
-    res.json(contract);
+    const { clientId: _clientId, ...shown } = contract;
+    res.json(shown);
   } catch {
     res.status(500).json({ error: 'Server error' });
   }
@@ -54,7 +57,7 @@ router.post('/sign/:id', async (req, res) => {
     const contract = await prisma.contract.update({
       where: { id: req.params.id },
       data: { status: 'SIGNED', signedAt: new Date(), signatureData, signerName, signerIp: ip },
-      include: { client: true },
+      include: PUBLIC_CLIENT,
     });
 
     // Auto-create a project upon signing
@@ -69,7 +72,8 @@ router.post('/sign/:id', async (req, res) => {
       },
     });
 
-    res.json({ contract, project });
+    const { clientId: _clientId, ...shown } = contract;
+    res.json({ contract: shown, project: { id: project.id, name: project.name } });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Server error' });

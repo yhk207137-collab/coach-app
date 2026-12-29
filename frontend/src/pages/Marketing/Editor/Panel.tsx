@@ -189,6 +189,11 @@ function BlockSettings({ b, onUpdate, onPickImage }: { b: Block; onUpdate: Props
               <Video className="w-4 h-4" /> {b.url ? 'החלפת הסרטון או התמונה' : 'בחירת סרטון'}
             </button>
           </Field>
+          {b.fileSize > 0 && (
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={b.download !== false} onChange={(e) => up({ download: e.target.checked })} className="accent-primary-600" /> קישור להורדת הסרטון
+            </label>
+          )}
           {b.fileSize > 0 && (b.fileSize <= VIDEO_ATTACH_MAX ? (
             <div>
               <label className="flex items-center gap-2 text-sm text-slate-700">

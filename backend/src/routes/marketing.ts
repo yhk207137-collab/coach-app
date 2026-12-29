@@ -20,7 +20,7 @@ import { guideMailStatus, processGuideMailRequests, guideMailto, guideMailButton
 import {
   getMarketingSettings, saveMarketingSettings, getBaseUrl, buildForSend, audienceWhere,
   startCampaign, sameSubjectCampaigns, resumeCampaign, STOPPED, statsByCampaign, emptyStats, getWelcomeCampaign, DAILY_LIMIT, sentInLast24h, processQueue,
-  campaignAttachments,
+  campaignAttachments, videoLinkTest,
   guideRequestsSince, requestedAt, guideCheck, sendGuideAgain,
 } from '../services/marketing';
 import { withCrm, contactToLead } from '../services/crmFlow';
@@ -613,13 +613,29 @@ router.get('/campaigns/:id/report', async (req, res) => {
       LIMIT 50`,
   ]);
   const [sent24h, domain] = await Promise.all([sentInLast24h(), sendingDomainStatus()]);
+  // Who opened the video: each person once, and how many times in all.
+  const isVideo = videoLinkTest(campaign.design);
+  const watched = new Map<string, { at: Date; times: number }>();
+  if (isVideo) {
+    const clicks = await prisma.campaignEvent.findMany({
+      where: { type: 'click', send: { campaignId: campaign.id } }, select: { sendId: true, url: true, createdAt: true }, orderBy: { createdAt: 'asc' },
+    });
+    for (const c of clicks) {
+      if (!isVideo(c.url)) continue;
+      const w = watched.get(c.sendId);
+      if (w) w.times++;
+      else watched.set(c.sendId, { at: c.createdAt, times: 1 });
+    }
+  }
   res.json({
     campaign,
     stats: stats.get(campaign.id) || emptyStats,
-    links,
+    video: isVideo ? { people: watched.size, times: [...watched.values()].reduce((n, w) => n + w.times, 0) } : null,
+    links: links.map((l: (typeof links)[number]) => ({ ...l, video: !!isVideo?.(l.url) })),
     recipients: sends.map((s) => ({
       id: s.id, status: s.status, email: s.email, name: s.contact.name, contactId: s.contact.id, contactStatus: s.contact.status,
       sentAt: s.sentAt, openedAt: s.openedAt, clickedAt: s.clickedAt, downloadedAt: s.downloadedAt, unsubscribedAt: s.unsubscribedAt, opens: s.opens, clicks: s.clicks, error: s.error,
+      videoAt: watched.get(s.id)?.at ?? null, videoTimes: watched.get(s.id)?.times ?? 0,
     })),
     queue: { dailyLimit: DAILY_LIMIT, sentLast24h: sent24h, domainReady: domain.ready },
   });

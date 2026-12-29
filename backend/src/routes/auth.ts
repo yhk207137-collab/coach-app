@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
 import { sendEmail } from '../lib/email';
-import { requireAuth, AuthRequest } from '../middleware/auth';
+import { requireAuth, requireCoach, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
@@ -220,8 +220,8 @@ router.get('/me', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
-// ── Client self-registration ──────────────────────────────────────────────────
-router.post('/client/register', async (req, res) => {
+// ── Client account, opened by the coach ──────────────────────────────────────────────────
+router.post('/client/register', requireAuth, requireCoach, async (req, res) => {
   try {
     const email = normEmail(req.body.email);
     const { password, clientId } = req.body;

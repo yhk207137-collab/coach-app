@@ -10,7 +10,7 @@ import cron from 'node-cron';
 import multer from 'multer';
 import { runNightlyBackup } from './services/backup';
 import { UPLOAD_DIR } from './lib/uploads';
-import { restoreMissing, sweepUploads } from './lib/fileStore';
+import { relOf, restoreMissing, sweepUploads } from './lib/fileStore';
 import { startMarketingWorker } from './services/marketing';
 import { startGuideMailWorker } from './services/guideMail';
 import { alertsTick } from './services/alerts';
@@ -140,9 +140,19 @@ app.use('/api/', apiLimiter);
 
 // Serve uploaded files
 // Files sent on WhatsApp and not filed yet are not served.
-app.use('/uploads/inbox', (_req, res) => res.sendStatus(404));
+// Checked on the decoded path, so spellings like /uploads/%69nbox or /uploads//inbox don't get around it.
+app.use('/uploads', (req, res, next) => {
+  let rel: string | null = null;
+  try { rel = relOf(req.path); } catch { /* broken encoding */ }
+  if (!rel || rel.startsWith('inbox/')) return res.sendStatus(404);
+  // A video from an email: ?download=1 saves it instead of playing it.
+  if (req.query.download === '1' && rel.startsWith('video/')) res.attachment('video.mp4');
+  next();
+});
 // A file the last deploy wiped from the disk is brought back from the database first.
-app.use('/uploads', restoreMissing, express.static(UPLOAD_DIR));
+app.use('/uploads', restoreMissing, express.static(UPLOAD_DIR, { index: false }));
+// Never the app's own pages for a file that isn't there.
+app.use('/uploads', (_req, res) => res.sendStatus(404));
 
 // Serve built frontend (production)
 const publicDir = path.join(__dirname, '..', 'public');

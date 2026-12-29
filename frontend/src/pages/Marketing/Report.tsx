@@ -4,20 +4,25 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import { ArrowRight, Send, CheckCircle2, MailOpen, MousePointerClick, UserMinus, AlertTriangle, Clock, Loader2, Search, StopCircle, Copy, FileDown } from 'lucide-react';
+import { ArrowRight, Send, CheckCircle2, MailOpen, MousePointerClick, UserMinus, AlertTriangle, Clock, Loader2, Search, StopCircle, Copy, FileDown, Video } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { Campaign, CampaignStats, CAMPAIGN_STATUS, pct, resumeStopped } from './shared';
 const POS_LABEL: Record<string, string> = { top: 'כפתור עליון', mid: 'כפתור באמצע', bottom: 'כפתור תחתון' };
+// A video shows in the email as a picture, with a text link under it.
+const VIDEO_POS_LABEL: Record<string, string> = { top: 'סרטון · התמונה', bottom: 'סרטון · הקישור שמתחתיה' };
 
 interface Recipient {
   id: string; status: string; email: string; name: string | null; contactId: string; contactStatus: string;
   sentAt: string | null; openedAt: string | null; clickedAt: string | null; downloadedAt: string | null; unsubscribedAt: string | null; opens: number; clicks: number; error: string | null;
+  videoAt: string | null; videoTimes: number;
 }
 interface ReportData {
   campaign: Campaign;
   stats: CampaignStats;
-  links: { url: string; pos: string | null; clicks: number; people: number }[];
+  links: { url: string; pos: string | null; clicks: number; people: number; video: boolean }[];
+  // Null when the email has no video.
+  video: { people: number; times: number } | null;
   recipients: Recipient[];
   queue: { dailyLimit: number; sentLast24h: number; domainReady: boolean };
 }
@@ -32,7 +37,7 @@ const SEND_STATUS: Record<string, { label: string; cls: string }> = {
   SKIPPED: { label: 'לא נשלח', cls: 'text-slate-400' },
 };
 
-type Filter = 'all' | 'opened' | 'notOpened' | 'clicked' | 'downloaded' | 'unsubscribed' | 'failed';
+type Filter = 'all' | 'opened' | 'notOpened' | 'clicked' | 'downloaded' | 'video' | 'unsubscribed' | 'failed';
 
 export default function CampaignReport() {
   const { id } = useParams<{ id: string }>();
@@ -59,6 +64,7 @@ export default function CampaignReport() {
         case 'notOpened': return !r.openedAt && ['SENT', 'DELIVERED'].includes(r.status);
         case 'clicked': return !!r.clickedAt;
         case 'downloaded': return !!r.downloadedAt;
+        case 'video': return !!r.videoAt;
         case 'unsubscribed': return !!r.unsubscribedAt;
         case 'failed': return ['FAILED', 'BOUNCED'].includes(r.status);
         default: return true;
@@ -70,6 +76,7 @@ export default function CampaignReport() {
   const { campaign, stats } = data;
   const progress = pct(stats.sent + stats.failed, stats.recipients);
   const hasDownloads = stats.downloaded > 0;
+  const video = data.video;
 
   const stop = async () => {
     if (!confirm(campaign.status === 'SCHEDULED' ? 'לבטל את התזמון?' : 'לעצור את השליחה? מי שעוד לא קיבל לא יקבל עכשיו. אפשר להמשיך אחר כך בכפתור "המשך שליחה".')) return;
@@ -96,6 +103,7 @@ export default function CampaignReport() {
     { label: 'פתחו', value: stats.opened, sub: `${pct(stats.opened, stats.sent)}%`, icon: MailOpen, color: 'bg-emerald-100 text-emerald-600' },
     { label: 'לחצו על קישור', value: stats.clicked, sub: `${pct(stats.clicked, stats.sent)}%`, icon: MousePointerClick, color: 'bg-amber-100 text-amber-600' },
     ...(hasDownloads ? [{ label: 'הורידו את המדריך', value: stats.downloaded, sub: `${pct(stats.downloaded, stats.sent)}%`, icon: FileDown, color: 'bg-primary-100 text-primary-700' }] : []),
+    ...(video ? [{ label: 'פתחו את הסרטון', value: video.people, sub: `${pct(video.people, stats.sent)}%${video.times > video.people ? ` · ${video.times} פתיחות בסך הכול` : ''}`, icon: Video, color: 'bg-violet-100 text-violet-600' }] : []),
     { label: 'הסירו את עצמם', value: stats.unsubscribed, sub: `${pct(stats.unsubscribed, stats.sent)}%`, icon: UserMinus, color: 'bg-slate-100 text-slate-500' },
     { label: 'נכשלו', value: stats.failed, sub: 'כתובת שגויה או שגיאה', icon: AlertTriangle, color: 'bg-red-100 text-red-500' },
   ];
@@ -106,6 +114,7 @@ export default function CampaignReport() {
     { key: 'notOpened', label: 'לא פתחו', count: data.recipients.filter((r) => !r.openedAt && ['SENT', 'DELIVERED'].includes(r.status)).length },
     { key: 'clicked', label: 'לחצו', count: stats.clicked },
     ...(hasDownloads ? [{ key: 'downloaded' as Filter, label: 'הורידו את המדריך', count: stats.downloaded }] : []),
+    ...(video ? [{ key: 'video' as Filter, label: 'פתחו את הסרטון', count: video.people }] : []),
     { key: 'unsubscribed', label: 'הסירו', count: stats.unsubscribed },
     { key: 'failed', label: 'נכשלו', count: stats.failed },
   ];
@@ -153,7 +162,7 @@ export default function CampaignReport() {
         </div>
       )}
 
-      <div className={clsx('grid grid-cols-2 md:grid-cols-3 gap-4', hasDownloads ? 'xl:grid-cols-7' : 'xl:grid-cols-6')}>
+      <div className={clsx('grid grid-cols-2 md:grid-cols-3 gap-4', hasDownloads && video ? 'xl:grid-cols-8' : hasDownloads || video ? 'xl:grid-cols-7' : 'xl:grid-cols-6')}>
         {kpis.map((k) => (
           <div key={k.label} className="card py-4">
             <div className={clsx('w-9 h-9 rounded-xl flex items-center justify-center mb-2', k.color)}><k.icon className="w-4.5 h-4.5" size={18} /></div>
@@ -173,7 +182,7 @@ export default function CampaignReport() {
         <div className="card p-0 overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-100">
             <h3 className="font-semibold text-slate-900">על מה לחצו</h3>
-            {data.links.some((l) => l.pos) && <p className="text-xs text-slate-500 mt-1">קישור שמופיע במייל כמה פעמים מסומן לבד לפי המקום שלו. מי שלחץ על הכפתור התחתון קרא עד הסוף.</p>}
+            {data.links.some((l) => l.pos && !l.video) && <p className="text-xs text-slate-500 mt-1">קישור שמופיע במייל כמה פעמים מסומן לבד לפי המקום שלו. מי שלחץ על הכפתור התחתון קרא עד הסוף.</p>}
           </div>
           <table className="w-full">
             <thead className="bg-slate-50"><tr><th className="table-header">קישור</th><th className="table-header w-28">הקלקות</th><th className="table-header w-28">אנשים</th></tr></thead>
@@ -181,7 +190,8 @@ export default function CampaignReport() {
               {data.links.map((l) => (
                 <tr key={`${l.url}|${l.pos || ''}`} className="table-row">
                   <td className="table-cell">
-                    {l.pos && <span className={clsx('badge ml-2 mb-1 inline-block', l.pos === 'bottom' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700')}>{POS_LABEL[l.pos] || l.pos}</span>}
+                    {l.video && <span className="badge ml-2 mb-1 inline-block bg-violet-50 text-violet-700">{l.url.endsWith('?download=1') ? 'סרטון · הורדה' : VIDEO_POS_LABEL[l.pos || ''] || 'סרטון'}</span>}
+                    {l.pos && !l.video && <span className={clsx('badge ml-2 mb-1 inline-block', l.pos === 'bottom' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-700')}>{POS_LABEL[l.pos] || l.pos}</span>}
                     <a href={l.url} target="_blank" rel="noreferrer" dir="ltr" className="text-primary-600 hover:underline break-all text-sm">{l.url}</a>
                   </td>
                   <td className="table-cell font-semibold">{l.clicks}</td>
@@ -217,6 +227,7 @@ export default function CampaignReport() {
               <tr>
                 <th className="table-header">נמען</th><th className="table-header">סטטוס</th><th className="table-header">נפתח</th><th className="table-header">לחץ</th>
                 {hasDownloads && <th className="table-header">הוריד את המדריך</th>}
+                {video && <th className="table-header">פתח את הסרטון</th>}
               </tr>
             </thead>
             <tbody>
@@ -234,14 +245,15 @@ export default function CampaignReport() {
                   <td className="table-cell text-sm">{r.openedAt ? <>{format(new Date(r.openedAt), 'd/M HH:mm')}{r.opens > 1 && <span className="text-xs text-slate-400"> ({r.opens} פעמים)</span>}</> : '—'}</td>
                   <td className="table-cell text-sm">{r.clickedAt ? <>{format(new Date(r.clickedAt), 'd/M HH:mm')}{r.clicks > 1 && <span className="text-xs text-slate-400"> ({r.clicks})</span>}</> : '—'}</td>
                   {hasDownloads && <td className="table-cell text-sm">{r.downloadedAt ? format(new Date(r.downloadedAt), 'd/M HH:mm') : '—'}</td>}
+                  {video && <td className="table-cell text-sm">{r.videoAt ? <>{format(new Date(r.videoAt), 'd/M HH:mm')}{r.videoTimes > 1 && <span className="text-xs text-slate-500"> ({r.videoTimes} פעמים)</span>}</> : '—'}</td>}
                 </tr>
               ))}
-              {recipients.length === 0 && <tr><td colSpan={hasDownloads ? 5 : 4} className="text-center text-slate-400 py-10 text-sm">אין נמענים להצגה</td></tr>}
+              {recipients.length === 0 && <tr><td colSpan={4 + (hasDownloads ? 1 : 0) + (video ? 1 : 0)} className="text-center text-slate-400 py-10 text-sm">אין נמענים להצגה</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
-      <p className="text-xs text-slate-400">פתיחות נמדדות לפי טעינת תמונה. אפליקציות כמו Apple Mail פותחות מיילים אוטומטית, ולכן שיעור הפתיחה הוא הערכה. הקלקות מדויקות.</p>
+      <p className="text-xs text-slate-400">פתיחות נמדדות לפי טעינת תמונה. אפליקציות כמו Apple Mail פותחות מיילים אוטומטית, ולכן שיעור הפתיחה הוא הערכה. הקלקות מדויקות.{video && ' "פתחו את הסרטון" הוא מי שלחץ במייל לצפייה או להורדה. אי אפשר לדעת כמה ממנו צפו, או אם פתחו אותו כקובץ מצורף.'}</p>
     </div>
   );
 }

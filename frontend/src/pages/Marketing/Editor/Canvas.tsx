@@ -114,6 +114,7 @@ export default function Canvas(p: Props) {
               <>
                 {b.src && <img src={b.src} alt="" style={{ width: `${b.width ?? 100}%`, display: 'inline-block', borderRadius: b.rounded ? 12 : 0 }} />}
                 <div style={{ fontFamily: font, fontSize: 16, fontWeight: 700, color: s.brand, textDecoration: 'underline', marginTop: 8 }}>{b.text || 'לצפייה בסרטון'}</div>
+                {b.fileSize > 0 && b.download !== false && <div style={{ fontFamily: font, fontSize: 14, color: s.brand, textDecoration: 'underline', marginTop: 6 }}>להורדת הסרטון</div>}
                 {b.attach && <div style={{ fontFamily: font, fontSize: 13, color: '#64748b', marginTop: 4 }}>הסרטון מצורף גם כקובץ למייל הזה</div>}
               </>
             ) : (
