@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { CheckCircle2, AlertTriangle, Send, Loader2, UserPlus, Users2, Tag, CalendarClock, Rocket, Info, X } from 'lucide-react';
 import api from '../../../services/api';
 import { useAuthStore } from '../../../store/auth';
-import { Campaign, DomainStatus, MarketingSettings } from '../shared';
+import { Campaign, DomainStatus, MarketingSettings, VIDEO_ATTACH_MAX, mb } from '../shared';
 
 export interface SendMeta {
   name: string;
@@ -26,12 +26,14 @@ interface Props {
   domain?: DomainStatus;
   missingLinks: number;
   emptyImages: number;
+  missingVideos: number;
+  attachedBytes: number;
 }
 
 // The value a datetime-local field expects, in the phone's own time (not UTC).
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
-export default function SendStep({ campaign, meta, onMeta, flush, settings, domain, missingLinks, emptyImages }: Props) {
+export default function SendStep({ campaign, meta, onMeta, flush, settings, domain, missingLinks, emptyImages, missingVideos, attachedBytes }: Props) {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const isWelcome = campaign.kind === 'WELCOME';
@@ -91,6 +93,8 @@ export default function SendStep({ campaign, meta, onMeta, flush, settings, doma
     { ok: !!meta.subject.trim(), label: meta.subject.trim() ? 'יש נושא למייל' : 'חסר נושא למייל' },
     { ok: missingLinks === 0, label: missingLinks ? `${missingLinks} כפתורים בלי קישור` : 'לכל הכפתורים יש קישור' },
     { ok: emptyImages === 0, label: emptyImages ? `${emptyImages} תמונות שלא נבחרו (לא יוצגו)` : 'כל התמונות נבחרו', soft: true },
+    ...(missingVideos ? [{ ok: false, label: 'יש בלוק סרטון בלי סרטון. בחרו סרטון או מחקו את הבלוק' }] : []),
+    ...(attachedBytes ? [{ ok: attachedBytes <= VIDEO_ATTACH_MAX, label: attachedBytes <= VIDEO_ATTACH_MAX ? `סרטון מצורף כקובץ (${mb(attachedBytes)})` : `הסרטונים המצורפים שוקלים ${mb(attachedBytes)}, והמותר הוא ${mb(VIDEO_ATTACH_MAX)}` }] : []),
     ...(isWelcome ? [] : [{ ok: (audience?.count ?? 0) > 0, label: `${audience?.count ?? 0} נמענים רשומים בקהל שנבחר` }]),
     ...(isWelcome ? [] : [{ ok: !!settings?.address?.trim(), label: settings?.address?.trim() ? 'כתובת העסק מופיעה בתחתית' : 'חסרה כתובת עסק (החוק מחייב) · בהגדרות הדיוור' }]),
     { ok: !!domain?.ready, label: domain?.ready ? `נשלח מהכתובת ${domain.from}` : 'דומיין שליחה עדיין לא מחובר' },

@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import { UPLOAD_DIR } from '../lib/uploads';
 import { ensureLocal } from '../lib/fileStore';
 import { sendEmail, sendingDomainStatus, getResendDeliveryStatus, EmailError, EmailAttachment } from '../lib/email';
-import { renderEmail, renderSubject, FooterInfo, BRAND_COLOR } from './emailRender';
+import { renderEmail, renderSubject, videoIsAttached, VIDEO_ATTACH_MAX, FooterInfo, BRAND_COLOR } from './emailRender';
 import { welcomeDesign } from './emailStarters';
 
 // ── Settings ────────────────────────────────────────────────────────────────
@@ -146,6 +146,41 @@ export async function guideAttachment(settings: MarketingSettings): Promise<Emai
   }
 }
 
+// Videos the owner chose to attach to the email itself, besides the link to them. Only files uploaded here.
+async function videoAttachments(design: any, room: number): Promise<EmailAttachment[]> {
+  const files: EmailAttachment[] = [];
+  const done = new Set<string>();
+  for (const b of Array.isArray(design?.blocks) ? design.blocks : []) {
+    if (!videoIsAttached(b)) continue;
+    const key = linkKeyPath(String(b.url || ''));
+    if (!key.startsWith('/uploads/video/') || done.has(key)) continue;
+    done.add(key);
+    const file = path.basename(key);
+    try {
+      await ensureLocal(`video/${file}`);
+      const content = await fs.promises.readFile(path.join(UPLOAD_DIR, 'video', file));
+      if (content.length > room) {
+        console.error('[MARKETING] video too big to attach, sending with the link only:', file);
+        continue;
+      }
+      room -= content.length;
+      const name = String(b.fileName || '').replace(/\.[^.]*$/, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim().slice(0, 80) || 'סרטון';
+      files.push({ filename: `${name}.mp4`, content });
+    } catch (e: any) {
+      console.error('[MARKETING] video file missing, sending with the link only:', e?.message || e);
+    }
+  }
+  return files;
+}
+const linkKeyPath = (u: string) => { try { return new URL(u).pathname; } catch { return ''; } };
+
+// Everything attached to a campaign's email: the guide (welcome email only) and its attached videos.
+export async function campaignAttachments(campaign: { kind: string; design: Prisma.JsonValue }, settings: MarketingSettings): Promise<EmailAttachment[]> {
+  const guide = campaign.kind === 'WELCOME' ? await guideAttachment(settings) : [];
+  const used = guide.reduce((n, f) => n + f.content.length, 0);
+  return [...guide, ...(await videoAttachments(campaign.design, VIDEO_ATTACH_MAX - used))];
+}
+
 export function buildForSend(
   campaign: { design: Prisma.JsonValue; subject: string; preheader: string | null; markAsAd: boolean },
   contact: { name: string | null; firstName?: string | null; email: string; unsubToken: string },
@@ -277,7 +312,8 @@ export async function processQueue() {
       take: Math.min(remaining, 40),
     });
 
-    let guideFiles: EmailAttachment[] | null = null;
+    // Read once per campaign, not once per recipient.
+    const filesOf = new Map<string, EmailAttachment[]>();
     for (const send of sends) {
       if (send.contact.status !== 'SUBSCRIBED') {
         await prisma.campaignSend.update({ where: { id: send.id }, data: { status: 'SKIPPED', error: 'הנמען אינו רשום' } });
@@ -287,7 +323,8 @@ export async function processQueue() {
       const built = buildForSend(send.campaign, send.contact, send.id, send.campaign.baseUrl || base, settings);
       try {
         // The welcome email carries the guide itself, besides the download button.
-        const attachments = send.campaign.kind === 'WELCOME' ? (guideFiles ??= await guideAttachment(settings)) : [];
+        let attachments = filesOf.get(send.campaignId);
+        if (!attachments) filesOf.set(send.campaignId, (attachments = await campaignAttachments(send.campaign, settings)));
         const resendId = await sendEmail(send.email, built.subject, built.html, attachments, {
           logAs: send.campaign.kind === 'WELCOME' ? 'המדריך (מייל ברוכים הבאים)' : 'דיוור',
           logGroup: `campaign:${send.campaign.id}`,
@@ -443,7 +480,7 @@ export async function sendGuideAgain(contactId: string) {
   if (send.sentAt && Date.now() - send.sentAt.getTime() < 10 * 60_000) return;
   const [settings, base] = await Promise.all([getMarketingSettings(), getBaseUrl()]);
   const built = buildForSend(welcome, contact, send.id, welcome.baseUrl || base, settings);
-  const resendId = await sendEmail(contact.email, built.subject, built.html, await guideAttachment(settings), {
+  const resendId = await sendEmail(contact.email, built.subject, built.html, await campaignAttachments(welcome, settings), {
     logAs: 'המדריך (ביקש שוב)',
     logGroup: `campaign:${welcome.id}`,
     fromName: welcome.fromName || settings.senderName,
