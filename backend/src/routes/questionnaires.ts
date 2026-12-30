@@ -1,7 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { asyncRouter } from '../lib/asyncRouter';
 import { requireAuth, requireCoach } from '../middleware/auth';
-import { QUESTIONNAIRES, defFor, isKind } from '../data/introQuestionnaire';
+import { QUESTIONNAIRES, defFor, isKind, storedKind } from '../data/introQuestionnaire';
 import { newToken, cleanAnswers, countAnswered, pdfFor, emailOwner, emailClient, questionnaireLink, inviteText, Answers } from '../services/questionnaire';
 
 
@@ -17,7 +17,7 @@ const sendPdf = (res: any, file: { buffer: Buffer; filename: string }, inline: b
 const router = asyncRouter();
 router.use(requireAuth, requireCoach);
 
-router.get('/definitions', (_req, res) => { res.json(QUESTIONNAIRES); });
+router.get('/definitions', (_req, res) => { res.json({ ...QUESTIONNAIRES, nonprofit: defFor(storedKind('nonprofit')) }); });
 
 router.get('/client/:clientId', async (req, res) => {
   const list = await prisma.questionnaire.findMany({ where: { clientId: req.params.clientId }, orderBy: { createdAt: 'desc' } });
@@ -30,13 +30,13 @@ router.post('/', async (req, res) => {
   const clientId = String(req.body?.clientId || '');
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) return res.status(404).json({ error: 'לקוח לא נמצא' });
-  const kind = isKind(req.body?.kind) ? req.body.kind : 'business';
+  const kind = storedKind(isKind(req.body?.kind) ? req.body.kind : 'business');
   const def = defFor(kind);
   const fresh = req.body?.fresh === true;
   let q = fresh ? null : await prisma.questionnaire.findFirst({ where: { clientId, kind, status: { not: 'SUBMITTED' } }, orderBy: { createdAt: 'desc' } });
   if (!q) q = await prisma.questionnaire.create({ data: { clientId, kind, token: newToken() } });
   const link = await questionnaireLink(q.token);
-  res.json({ ...q, link, whatsappText: inviteText(def, client.fullName.trim().split(/\s+/)[0], link) });
+  res.json({ ...q, kind: def.kind, link, whatsappText: inviteText(def, client.fullName.trim().split(/\s+/)[0], link) });
 });
 
 router.get('/:id', async (req, res) => {
