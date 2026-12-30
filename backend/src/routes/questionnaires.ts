@@ -93,6 +93,13 @@ const byToken = (token: unknown) =>
 questionnairePublicRouter.get('/:token', async (req, res) => {
   const q = await byToken(req.params.token);
   if (!q) return res.status(404).json({ error: 'not-found' });
+  // A long nonprofit questionnaire nobody has answered yet opens as the short one, on the same link. It moves only here,
+  // on opening, so a long page already open on someone's screen keeps saving under its own question numbers.
+  if (q.kind === 'nonprofit' && q.status !== 'SUBMITTED' && !q.answered) {
+    const kind = storedKind('nonprofit');
+    const moved = await prisma.questionnaire.updateMany({ where: { id: q.id, kind: 'nonprofit', answered: 0, status: { not: 'SUBMITTED' } }, data: { kind } });
+    if (moved.count) q.kind = kind;
+  }
   if (!q.openedAt) await prisma.questionnaire.update({ where: { id: q.id }, data: { openedAt: new Date(), status: q.status === 'SENT' ? 'OPENED' : q.status } });
   const ans = (q.answers || {}) as Answers;
   res.set('Cache-Control', 'no-store');
